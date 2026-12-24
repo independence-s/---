@@ -16,6 +16,8 @@ export interface Order {
   id: number
   stallId: number
   stallName: string
+  canteenName: string
+  floorNumber: number
   status: OrderStatus
   total: number
   reason: string | null

@@ -40,8 +40,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/catalog/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/me").authenticated()
-                        .requestMatchers("/api/orders", "/api/orders/**").hasRole("DINER")
-                        .requestMatchers("/api/staff/**").hasRole("STAFF")
+                        .requestMatchers("/api/orders", "/api/orders/**").hasRole(Account.Role.DINER.name())
+                        .requestMatchers("/api/staff/**").hasRole(Account.Role.STAFF.name())
                         .anyRequest().denyAll())
                 .formLogin(login -> login
                         .loginProcessingUrl("/api/auth/login")

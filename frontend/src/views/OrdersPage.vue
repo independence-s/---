@@ -107,8 +107,8 @@ onUnmounted(() => request?.abort())
 <template>
   <section class="page-heading">
     <div>
-      <p class="eyebrow">{{ staff ? 'ORDER QUEUE · 窗口订单' : 'MY ORDERS · 我的订单' }}</p>
-      <h1>{{ staff ? '窗口订单' : '我的订单' }}</h1>
+      <p class="eyebrow">{{ staff ? 'ORDER QUEUE · 商家订单' : 'MY ORDERS · 我的订单' }}</p>
+      <h1>{{ staff ? '商家订单' : '我的订单' }}</h1>
       <p class="subheading">{{ staff ? '接单、备餐、交付，一屏看清。' : '每一笔都看得见：进度、取餐码和操作记录。' }}</p>
     </div>
     <el-button round :loading="loading" @click="load()">
@@ -154,6 +154,7 @@ onUnmounted(() => request?.abort())
         <div>
           <p class="eyebrow">ORDER DETAIL</p>
           <h2>订单 #{{ detail.order.id }}</h2>
+          <p class="subheading">{{ detail.order.canteenName }} · {{ detail.order.floorNumber }} 楼 · {{ detail.order.stallName }}</p>
         </div>
         <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
       </div>
@@ -168,7 +169,7 @@ onUnmounted(() => request?.abort())
       <div v-if="!staff && detail.order.pickupCode" class="pickup-ticket">
         <span class="pickup-ticket__label">取餐码 · PICKUP CODE</span>
         <span class="pickup-ticket__code">{{ detail.order.pickupCode }}</span>
-        <span class="pickup-ticket__hint">到「{{ detail.order.stallName }}」窗口出示</span>
+        <span class="pickup-ticket__hint">到「{{ detail.order.stallName }}」出示取餐码</span>
       </div>
 
       <p v-if="detail.order.reason" class="alert">处理原因：{{ detail.order.reason }}</p>

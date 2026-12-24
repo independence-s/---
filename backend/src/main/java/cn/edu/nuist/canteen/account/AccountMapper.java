@@ -11,8 +11,5 @@ interface AccountMapper {
             FROM accounts
             WHERE username = #{username}
             """)
-    StoredAccount findByUsername(String username);
-
-    record StoredAccount(long id, String username, String passwordHash, String role, Long stallId) {
-    }
+    Account findByUsername(String username);
 }

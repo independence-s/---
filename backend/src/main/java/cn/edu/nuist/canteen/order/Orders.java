@@ -25,8 +25,9 @@ final class Orders {
         PENDING, PREPARING, READY, COMPLETED, CANCELLED, REJECTED, VOIDED, NO_SHOW
     }
 
-    record Summary(long id, long stallId, String stallName, Status status, BigDecimal total, String reason,
-                   String pickupCode, Instant deliveredAt, Instant createdAt) {
+    record Summary(long id, long stallId, String stallName, String canteenName, int floorNumber,
+                   Status status, BigDecimal total, String reason, String pickupCode,
+                   Instant deliveredAt, Instant createdAt) {
     }
 
     record StateEvent(long id, long actorId, String actorUsername, Status previousStatus, Status newStatus,
@@ -42,7 +43,7 @@ final class Orders {
         }
     }
 
-    record DishQuote(long dishId, String dishName, BigDecimal unitPrice) {
+    record DishQuote(long dishId, String dishName, BigDecimal unitPrice, Integer stock) {
     }
 
     record Submission(

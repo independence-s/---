@@ -164,7 +164,7 @@ try {
     if (-not $ready) { throw "等待联调就绪超时。请查看 $logDir 下的日志。" }
 
     Write-Host "已启动 $url"
-    if ($demoEnabled) { Write-Host '演示账号 demo-diner / demo-staff / demo-staff-2，使用首次初始化时的演示密码。' }
+    if ($demoEnabled) { Write-Host '师生账号 demo-diner，商家账号 demo-staff、demo-staff-2 至 demo-staff-12，使用各自初始化时的演示密码。' }
     Write-Host '按 Ctrl+C 停止前后端。'
     while (-not $backend.HasExited -and -not $web.HasExited) {
         Start-Sleep -Seconds 1

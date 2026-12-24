@@ -6,8 +6,11 @@ export interface Canteen {
 export interface Stall {
   id: number
   canteenId: number
+  canteenName: string
+  floorNumber: number
   name: string
   acceptingOrders: boolean
+  waitingDiners: number
 }
 
 export type SaleStatus = 'AVAILABLE' | 'SOLD_OUT' | 'OFF_SHELF'
@@ -17,6 +20,14 @@ export interface Dish {
   name: string
   price: number
   saleStatus: SaleStatus
+  photoId: string | null
+  stock: number | null
+}
+
+const samplePhotos = import.meta.glob<string>('./assets/dishes/*.jpg', { eager: true, import: 'default' })
+
+export function dishPhoto(dish: Pick<Dish, 'name' | 'photoId'>) {
+  return dish.photoId ? '/api/catalog/photos/' + dish.photoId : samplePhotos[`./assets/dishes/${dish.name}.jpg`]
 }
 
 export interface Menu {

@@ -19,51 +19,72 @@ interface CatalogMapper {
     @Select("SELECT id, name FROM canteens ORDER BY id")
     List<Canteen> findCanteens();
 
-    @Select("""
-            SELECT id, canteen_id, name, accepting_orders
-            FROM stalls WHERE canteen_id = #{canteenId}
-            ORDER BY id
-            """)
+    String STALL_WITH_WAITING_DINERS = """
+            SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders,
+                   (SELECT COUNT(DISTINCT o.diner_id)
+                    FROM meal_orders o
+                    WHERE o.stall_id = s.id AND o.status IN ('PENDING', 'PREPARING')) AS waiting_diners
+            FROM stalls s JOIN canteens c ON c.id = s.canteen_id
+            """;
+
+    @Select(STALL_WITH_WAITING_DINERS + "WHERE s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
     List<Stall> findStalls(long canteenId);
 
-    @Select("""
-            SELECT id, canteen_id, name, accepting_orders
-            FROM stalls WHERE id = #{stallId}
-            """)
+    @Select(STALL_WITH_WAITING_DINERS + "WHERE s.id = #{stallId}")
     Stall findStall(long stallId);
 
     @Select("""
-            SELECT id, name, price, sale_status
+            SELECT id, name, price, IF(stock = 0, 'SOLD_OUT', sale_status) AS sale_status, photo_id, stock
             FROM dishes WHERE stall_id = #{stallId} AND sale_status <> 'OFF_SHELF'
             ORDER BY id
             """)
     List<Dish> findPublicDishes(long stallId);
 
     @Select("""
-            SELECT id, name, price, sale_status
+            SELECT id, name, price, sale_status, photo_id, stock
             FROM dishes WHERE stall_id = #{stallId}
             ORDER BY id
             """)
     List<Dish> findAllDishes(long stallId);
 
     @Select("""
-            SELECT id, name, price, sale_status
+            SELECT id, name, price, sale_status, photo_id, stock
             FROM dishes WHERE stall_id = #{stallId} AND id = #{dishId}
             """)
     Dish findDish(long stallId, long dishId);
+
+    @Select("""
+            SELECT photo_id, photo FROM dishes
+            WHERE photo_id = #{photoId} AND (sale_status <> 'OFF_SHELF' OR stall_id = #{ownerId})
+            """)
+    DishPhoto findPhoto(String photoId, Long ownerId);
 
     @Update("UPDATE stalls SET accepting_orders = #{acceptingOrders} WHERE id = #{stallId}")
     void setAcceptingOrders(long stallId, boolean acceptingOrders);
 
     @Insert("""
-            INSERT INTO dishes (stall_id, name, price, sale_status)
-            VALUES (#{stallId}, #{name}, #{price}, #{saleStatus})
+            INSERT INTO dishes (stall_id, name, price, sale_status, stock, photo_id, photo)
+            VALUES (#{stallId}, #{name}, #{price}, #{saleStatus}, #{stock}, #{image.photoId}, #{image.photo})
             """)
-    void insertDish(long stallId, String name, BigDecimal price, SaleStatus saleStatus);
+    void insertDish(long stallId, String name, BigDecimal price, SaleStatus saleStatus, Integer stock, DishPhoto image);
+
+    @Update("UPDATE dishes SET sale_status = #{status} WHERE stall_id = #{stallId} AND id = #{dishId}")
+    void setSaleStatus(long stallId, long dishId, SaleStatus status);
 
     @Update("""
-            UPDATE dishes SET name = #{name}, price = #{price}, sale_status = #{saleStatus}
+            <script>
+            UPDATE dishes SET name = #{input.name}, price = #{input.price}, sale_status = #{input.saleStatus}
+            <if test="input.stock != null or input.unlimited">
+                , stock = #{input.stock}
+            </if>
+            <if test="image != null or input.removePhoto">
+                , photo_id = #{image.photoId}, photo = #{image.photo}
+            </if>
             WHERE stall_id = #{stallId} AND id = #{dishId}
+            <if test="input.stock != null or input.unlimited">
+                AND stock &lt;=&gt; #{input.previousStock}
+            </if>
+            </script>
             """)
-    void updateDish(long stallId, long dishId, String name, BigDecimal price, SaleStatus saleStatus);
+    int updateDish(long stallId, long dishId, StaffCatalogController.DishInput input, DishPhoto image);
 }

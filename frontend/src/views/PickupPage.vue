@@ -94,7 +94,7 @@ async function confirmDelivery() {
       </div>
       <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
     </div>
-    <p class="muted">{{ detail.order.stallName }}</p>
+    <p class="muted">{{ detail.order.canteenName }} · {{ detail.order.floorNumber }} 楼 · {{ detail.order.stallName }}</p>
 
     <ul class="detail-lines">
       <li v-for="item in detail.items" :key="item.dishId" class="detail-line">

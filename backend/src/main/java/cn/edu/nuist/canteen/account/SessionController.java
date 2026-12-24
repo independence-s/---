@@ -23,6 +23,6 @@ class SessionController {
     record CsrfResponse(String headerName, String token) {
     }
 
-    record Profile(long id, String username, String role, Long stallId) {
+    record Profile(long id, String username, Account.Role role, Long stallId) {
     }
 }

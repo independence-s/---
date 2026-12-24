@@ -4,7 +4,7 @@ import { api, ApiError } from './api'
 export interface Profile {
   id: number
   username: string
-  role: 'DINER' | 'STAFF'
+  role: 'DINER' | 'STAFF' | 'ADMIN'
   stallId: number | null
 }
 

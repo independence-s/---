@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { Bowl } from '@element-plus/icons-vue'
 import { errorMessage } from './api'
 import { refreshSession, signOut, user } from './session'
 
@@ -33,19 +34,16 @@ async function handleLogout() {
   <header class="topbar">
     <div class="topbar-content">
       <RouterLink to="/" class="brand">
-        <span class="brand-mark" aria-hidden="true">🍚</span>
-        <span class="brand-copy">
-          <strong class="brand-name">信大食堂</strong>
-          <span class="brand-sub">CAMPUS CANTEEN</span>
-        </span>
+        <span class="brand-mark" aria-hidden="true"><el-icon><Bowl /></el-icon></span>
+        <strong class="brand-name">信大食堂</strong>
       </RouterLink>
       <nav class="navigation" aria-label="主导航">
         <RouterLink to="/" exact-active-class="nav-active">浏览菜单</RouterLink>
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff" exact-active-class="nav-active">
-          窗口管理
+          店铺管理
         </RouterLink>
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff/orders" exact-active-class="nav-active">
-          窗口订单
+          商家订单
         </RouterLink>
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff/pickup" exact-active-class="nav-active">
           取餐核验

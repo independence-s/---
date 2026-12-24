@@ -6,12 +6,12 @@ import org.springframework.security.core.userdetails.User;
 public final class CanteenPrincipal extends User {
 
     private final long accountId;
-    private final String role;
+    private final Account.Role role;
     private final Long stallId;
 
-    CanteenPrincipal(AccountMapper.StoredAccount account) {
+    CanteenPrincipal(Account account) {
         super(account.username(), account.passwordHash(),
-                AuthorityUtils.createAuthorityList("ROLE_" + account.role()));
+                AuthorityUtils.createAuthorityList("ROLE_" + account.role().name()));
         this.accountId = account.id();
         this.role = account.role();
         this.stallId = account.stallId();
@@ -21,7 +21,7 @@ public final class CanteenPrincipal extends User {
         return accountId;
     }
 
-    public String role() {
+    Account.Role role() {
         return role;
     }
 

@@ -48,20 +48,23 @@ class OrderService {
 
         var acceptingOrders = orders.lockStall(request.stallId());
         if (acceptingOrders == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "窗口不存在");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
         }
         if (!acceptingOrders) {
-            throw conflict("窗口已暂停接单");
+            throw conflict("商家已暂停接单");
         }
         var quotes = orders.lockAvailableDishes(request.stallId(), dishIds);
         if (quotes.size() != items.size()) {
-            throw conflict("部分菜品已售罄、下架或不属于当前窗口，请重新查看菜单");
+            throw conflict("部分菜品已售罄、下架或不属于当前商家，请重新查看菜单");
         }
 
         List<Line> lines = new ArrayList<>(items.size());
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
             var quote = quotes.get(i);
+            if (quote.stock() != null && item.quantity() > quote.stock()) {
+                throw conflict(quote.dishName() + "仅剩 " + quote.stock() + " 份，请核对数量后重新提交");
+            }
             if (quote.unitPrice().compareTo(item.expectedPrice()) != 0) {
                 throw conflict("菜品价格已变化，请核对最新价格后重新提交");
             }
@@ -72,6 +75,9 @@ class OrderService {
         orders.insertOrder(dinerId, request.stallId(), requestId, total);
         var created = orders.findByRequest(dinerId, requestId);
         orders.insertLines(created.id(), lines);
+        if (quotes.stream().anyMatch(quote -> quote.stock() != null)) {
+            orders.reserveStock(created.id());
+        }
         orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
         return detail(created);
     }
@@ -144,6 +150,7 @@ class OrderService {
         if (changed == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
+        orders.releaseStock(orderId);
         orders.recordState(orderId, actorId, Status.READY, Status.NO_SHOW, null);
         return orders.findStallOrder(orderId, stallId);
     }
@@ -161,6 +168,7 @@ class OrderService {
         if (changed == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
+        orders.releaseStock(orderId);
         orders.recordState(orderId, actorId, current.status(), Status.VOIDED, reason);
         return orders.findStallOrder(orderId, stallId);
     }
@@ -203,6 +211,9 @@ class OrderService {
         }
         if (changed == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
+        }
+        if (order.status() == Status.CANCELLED || order.status() == Status.REJECTED) {
+            orders.releaseStock(order.id());
         }
         orders.recordState(order.id(), actorId, previous, order.status(), order.reason());
         return order;

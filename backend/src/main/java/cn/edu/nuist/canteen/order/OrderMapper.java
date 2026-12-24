@@ -18,9 +18,11 @@ import org.apache.ibatis.annotations.Update;
 interface OrderMapper {
 
     String SUMMARY = """
-            SELECT o.id, o.stall_id, s.name AS stall_name, o.status, o.total, o.reason,
+            SELECT o.id, o.stall_id, s.name AS stall_name, c.name AS canteen_name, s.floor_number,
+                   o.status, o.total, o.reason,
                    o.pickup_code, o.delivered_at, o.created_at
             FROM meal_orders o JOIN stalls s ON s.id = o.stall_id
+            JOIN canteens c ON c.id = s.canteen_id
             """;
 
     @Select("SELECT id FROM accounts WHERE id = #{dinerId} FOR UPDATE")
@@ -31,16 +33,30 @@ interface OrderMapper {
 
     @Select("""
             <script>
-            SELECT id AS dish_id, name AS dish_name, price AS unit_price
+            SELECT id AS dish_id, name AS dish_name, price AS unit_price, stock
             FROM dishes
             WHERE stall_id = #{stallId} AND sale_status = 'AVAILABLE' AND id IN
             <foreach collection="dishIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
-            ORDER BY id FOR SHARE
+            ORDER BY id FOR UPDATE
             </script>
             """)
     List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds);
+
+    @Update("""
+            UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
+            SET d.stock = d.stock - i.quantity, i.stock_reserved = TRUE
+            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL
+            """)
+    void reserveStock(long orderId);
+
+    @Update("""
+            UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
+            SET d.stock = d.stock + i.quantity, i.stock_reserved = FALSE
+            WHERE i.order_id = #{orderId} AND i.stock_reserved = TRUE
+            """)
+    void releaseStock(long orderId);
 
     @Select(SUMMARY + "WHERE o.diner_id = #{dinerId} AND o.request_id = #{requestId}")
     Summary findByRequest(long dinerId, String requestId);

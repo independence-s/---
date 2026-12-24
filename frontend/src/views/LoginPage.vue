@@ -35,7 +35,7 @@ async function submit() {
     <section class="login-art">
       <p class="eyebrow eyebrow--light">CAMPUS CANTEEN · 信大食堂</p>
       <h1>好好吃饭，<br>是今天的<span class="accent">头等大事</span>。</h1>
-      <p class="login-art__text">提前点单，错峰自取。用手机就能看菜单、下单，凭取餐码到窗口拿走。</p>
+      <p class="login-art__text">选好食堂和楼层，找到喜欢的店。下单后凭取餐码到店取餐。</p>
       <div class="login-art__chips">
         <span>🍚 今日菜单</span>
         <span>⏱ 错峰自取</span>
@@ -46,7 +46,7 @@ async function submit() {
     <section class="panel login-panel">
       <p class="eyebrow">WELCOME BACK</p>
       <h2>登录账号</h2>
-      <p class="subheading">师生账号可下单，窗口账号可接单。</p>
+      <p class="subheading">师生账号可下单，商家账号可接单。</p>
       <form class="form" @submit.prevent="submit">
         <label class="field">
           <span>账号</span>
@@ -73,7 +73,7 @@ async function submit() {
           {{ submitting ? '登录中…' : '登录' }}
         </el-button>
       </form>
-      <p class="login-hint">演示账号：demo-diner · demo-staff · demo-staff-2</p>
+      <p class="login-hint">师生用 demo-diner 登录。商家用 demo-staff 或 demo-staff-2 至 demo-staff-12 登录。</p>
     </section>
   </div>
 </template>

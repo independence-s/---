@@ -1,0 +1,3 @@
+ALTER TABLE dishes
+    ADD COLUMN photo_id CHAR(36) UNIQUE,
+    ADD COLUMN photo MEDIUMBLOB;

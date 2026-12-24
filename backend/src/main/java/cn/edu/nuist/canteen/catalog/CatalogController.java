@@ -2,11 +2,14 @@ package cn.edu.nuist.canteen.catalog;
 
 import java.util.List;
 
+import cn.edu.nuist.canteen.account.CanteenPrincipal;
 import cn.edu.nuist.canteen.catalog.Catalog.Canteen;
 import cn.edu.nuist.canteen.catalog.Catalog.Menu;
 import cn.edu.nuist.canteen.catalog.Catalog.Stall;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +26,15 @@ class CatalogController {
         this.catalog = catalog;
     }
 
+    @GetMapping(value = "/photos/{photoId}", produces = MediaType.IMAGE_JPEG_VALUE)
+    byte[] photo(@PathVariable String photoId, @AuthenticationPrincipal CanteenPrincipal principal) {
+        var image = catalog.findPhoto(photoId, principal == null ? null : principal.stallId());
+        if (image == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "图片不存在");
+        }
+        return image.photo();
+    }
+
     @GetMapping("/canteens")
     List<Canteen> listCanteens() {
         return catalog.findCanteens();
@@ -37,7 +49,7 @@ class CatalogController {
     Menu menu(@PathVariable long stallId) {
         var stall = catalog.findStall(stallId);
         if (stall == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "窗口不存在");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
         }
         return new Menu(stall, catalog.findPublicDishes(stallId));
     }

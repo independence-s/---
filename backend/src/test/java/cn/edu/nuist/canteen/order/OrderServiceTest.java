@@ -44,7 +44,7 @@ class OrderServiceTest {
     }
 
     private static Summary summary(long id, Status status) {
-        return new Summary(id, 10L, "一号窗口", status, new BigDecimal("20.00"), null, null, null,
+        return new Summary(id, 10L, "家常快餐", "第一食堂", 1, status, new BigDecimal("20.00"), null, null, null,
                 Instant.parse("2026-01-01T00:00:00Z"));
     }
 
@@ -56,7 +56,7 @@ class OrderServiceTest {
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null);
         when(mapper.lockStall(10L)).thenReturn(true);
         when(mapper.lockAvailableDishes(eq(10L), anyList()))
-                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"))));
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), null)));
 
         var request = new Submission(10L, requestId,
                 List.of(new RequestedLine(100L, 1, new BigDecimal("12.00"))));
@@ -71,7 +71,7 @@ class OrderServiceTest {
     void submitCreatesOrderAndSnapshotsLines() {
         long dinerId = 1L;
         UUID requestId = UUID.randomUUID();
-        var created = new Summary(7L, 10L, "一号窗口", Status.PENDING, new BigDecimal("27.00"), null, null, null,
+        var created = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.PENDING, new BigDecimal("27.00"), null, null, null,
                 Instant.parse("2026-01-01T00:00:00Z"));
         var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2);
 
@@ -79,7 +79,7 @@ class OrderServiceTest {
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null, created);
         when(mapper.lockStall(10L)).thenReturn(true);
         when(mapper.lockAvailableDishes(eq(10L), anyList()))
-                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"))));
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), 2)));
         when(mapper.findLines(7L)).thenReturn(List.of(line));
         when(mapper.findStateEvents(7L)).thenReturn(List.of());
 
@@ -92,14 +92,48 @@ class OrderServiceTest {
         assertEquals(new BigDecimal("27.00"), detail.order().total());
         verify(mapper).insertOrder(dinerId, 10L, requestId.toString(), new BigDecimal("27.00"));
         verify(mapper).insertLines(7L, List.of(line));
+        verify(mapper).reserveStock(7L);
         verify(mapper).recordState(7L, dinerId, null, Status.PENDING, null);
+    }
+
+    @Test
+    void rejectsOrderExceedingStockBeforeCreatingIt() {
+        when(mapper.lockDiner(1L)).thenReturn(1L);
+        when(mapper.lockStall(10L)).thenReturn(true);
+        when(mapper.lockAvailableDishes(10L, List.of(100L)))
+                .thenReturn(List.of(new DishQuote(100L, "米饭", BigDecimal.ONE, 1)));
+        var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 2, BigDecimal.ONE)));
+        var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+    }
+
+    @Test
+    void cancelReturnsReservedStockOnlyOnce() {
+        when(mapper.cancel(7L, 1L)).thenReturn(1, 0);
+        when(mapper.findDinerOrder(7L, 1L)).thenReturn(summary(7L, Status.CANCELLED));
+        service.cancel(7L, 1L);
+        assertThrows(ResponseStatusException.class, () -> service.cancel(7L, 1L));
+        verify(mapper).releaseStock(7L);
+    }
+
+    @Test
+    void rejectReturnsStockButAcceptDoesNot() {
+        when(mapper.decide(7L, 10L, Status.REJECTED, "缺料")).thenReturn(1);
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.REJECTED));
+        service.decide(7L, 2L, 10L, Status.REJECTED, "缺料");
+        verify(mapper).releaseStock(7L);
+        when(mapper.decide(8L, 10L, Status.PREPARING, null)).thenReturn(1);
+        when(mapper.findStallOrder(8L, 10L)).thenReturn(summary(8L, Status.PREPARING));
+        service.decide(8L, 2L, 10L, Status.PREPARING, null);
+        verify(mapper, never()).releaseStock(8L);
     }
 
     @Test
     void markReadyAssignsSixDigitPickupCode() {
         when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
         when(mapper.markReady(eq(7L), eq(10L), anyString())).thenReturn(1);
-        var ready = new Summary(7L, 10L, "一号窗口", Status.READY, new BigDecimal("20.00"), null, "123456", null,
+        var ready = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.READY, new BigDecimal("20.00"), null, "123456", null,
                 Instant.parse("2026-01-01T00:00:00Z"));
         when(mapper.findStallOrder(7L, 10L)).thenReturn(ready);
 
@@ -175,6 +209,7 @@ class OrderServiceTest {
         var result = service.voidOrder(7L, 2L, 10L, "设备故障");
 
         assertEquals(Status.VOIDED, result.status());
+        verify(mapper).releaseStock(7L);
         verify(mapper).recordState(7L, 2L, Status.PREPARING, Status.VOIDED, "设备故障");
     }
 
@@ -187,6 +222,7 @@ class OrderServiceTest {
         var result = service.markNoShow(7L, 2L, 10L);
 
         assertEquals(Status.NO_SHOW, result.status());
+        verify(mapper).releaseStock(7L);
         verify(mapper).recordState(7L, 2L, Status.READY, Status.NO_SHOW, null);
     }
 }
