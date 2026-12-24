@@ -82,6 +82,7 @@ class OrderServiceTest {
                 .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), 2)));
         when(mapper.findLines(7L)).thenReturn(List.of(line));
         when(mapper.findStateEvents(7L)).thenReturn(List.of());
+        when(mapper.reserveStock(7L)).thenReturn(1);
 
         var request = new Submission(10L, requestId,
                 List.of(new RequestedLine(100L, 2, new BigDecimal("13.50"))));

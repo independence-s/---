@@ -75,8 +75,9 @@ class OrderService {
         orders.insertOrder(dinerId, request.stallId(), requestId, total);
         var created = orders.findByRequest(dinerId, requestId);
         orders.insertLines(created.id(), lines);
-        if (quotes.stream().anyMatch(quote -> quote.stock() != null)) {
-            orders.reserveStock(created.id());
+        int stockLines = (int) quotes.stream().filter(quote -> quote.stock() != null).count();
+        if (stockLines > 0 && orders.reserveStock(created.id()) != stockLines) {
+            throw conflict("库存已变化，请重新下单");
         }
         orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
         return detail(created);

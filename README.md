@@ -4,7 +4,7 @@
 
 ## 前端界面
 
-前端使用 Element Plus 组件库，并参考 Dribbble 的点餐类界面做了校园食堂风格的视觉改版：暖米色背景、深绿主色配橙色强调，圆角卡片、菜品插画、粘性购物车条、订单状态时间线和取餐码大字提示。页面截图在 [docs/screenshots](docs/screenshots/)：
+前端使用 Element Plus 组件库，并参考 Dribbble 的点餐类界面做了校园食堂风格的视觉改版：暖白背景、酒红主色，食堂大图 hero、楼层与商家选择、菜品实拍图、餐篮侧栏、订单状态时间线和取餐码票券。页面截图在 [docs/screenshots](docs/screenshots/)：
 
 - 顾客端：[菜单页](docs/screenshots/catalog-menu.png)、[我的订单](docs/screenshots/orders-diner.png)、[登录页](docs/screenshots/login.png)、[手机端菜单](docs/screenshots/mobile-catalog.png)
 - 商家端：[店铺管理](docs/screenshots/staff-management.png)、[取餐核验](docs/screenshots/pickup-check.png)
@@ -80,7 +80,7 @@ IDEA 的运行配置存放在 `.run`。数据库密码填在本机的环境变�
 4. 备餐中或待取餐的订单可填写原因作废。餐段结束后，商家人员确认餐品仍未领取，再标记未取餐。取餐码只在待取餐状态有效，同一商家内不重复，确认交付、作废或标记未取餐后失效。已结束订单可在订单明细查看操作记录（操作者、状态变化、原因与时间）。
 5. 商家暂停、菜品不可售或价格变动时，提交会提示相应原因。网络异常时，可对原选择重试，或到「我的订单」核对提交结果。
 
-Flyway V6 为商家增加楼层，原有商家默认在一楼。商家继续使用 `stalls` 表与 `stallId`，保留原有账号绑定和订单关联。等餐人数按商家统计待接单和备餐中的去重用户，每 30 秒刷新。
+Flyway V4–V9 增加账号角色约束校验、等餐人数索引、商家楼层（原有商家默认一楼）、菜品图片和菜品库存。商家继续使用 `stalls` 表与 `stallId`，保留原有账号绑定和订单关联。等餐人数按商家统计待接单和备餐中的去重用户，每 30 秒刷新。这些属于实验二范围外的扩展，需求与验收口径见 [docs/extended-scope.md](docs/extended-scope.md)。
 
 ## 联调与构建
 
@@ -104,9 +104,9 @@ npm.cmd run dev
 
 ## 性能测试
 
-2026-12-24 在单机演示实例上完成 NFR-01 基准与 1000 并发压测，详见 [性能测试报告](docs/performance-test-report.md)，
+2026-12-24 在单机演示实例上完成 NFR-01 基准与 1000 并发压测（V9 数据模型下复测），详见 [性能测试报告](docs/performance-test-report.md)，
 原始结果在 [performance-test-results.json](docs/performance-test-results.json)，压测脚本为
 [scripts/load-test.mjs](scripts/load-test.mjs)。
 
-- NFR-01（20 并发用户、1980 条历史订单、每类 100 次采样）：菜单查询 / 订单查询 / 下单全部成功，P95 分别为 80.5 / 149.0 / 101.1 ms，均 ≤ 2 s，通过。
-- 1000 并发（1000 个独立登录会话同时请求）：菜单查询 / 订单查询 / 下单均 1000/1000 成功，P95 分别为 992.3 / 270.2 / 2644.5 ms。
+- NFR-01（20 并发用户、1980 条历史订单、每类 100 次采样）：菜单查询 / 订单查询 / 下单全部成功，P95 分别为 144.4 / 270.7 / 173.6 ms，均 ≤ 2 s，通过。
+- 1000 并发（1000 个独立登录会话同时请求）：菜单查询 / 订单查询 / 下单均 1000/1000 成功，P95 分别为 2146.5 / 554.8 / 2698.7 ms（同机回环，波动较大，详见报告）。

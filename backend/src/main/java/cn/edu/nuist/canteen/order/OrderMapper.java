@@ -39,7 +39,7 @@ interface OrderMapper {
             <foreach collection="dishIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
-            ORDER BY id FOR UPDATE
+            ORDER BY id FOR SHARE
             </script>
             """)
     List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds);
@@ -47,9 +47,9 @@ interface OrderMapper {
     @Update("""
             UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
             SET d.stock = d.stock - i.quantity, i.stock_reserved = TRUE
-            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL
+            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL AND d.stock >= i.quantity
             """)
-    void reserveStock(long orderId);
+    int reserveStock(long orderId);
 
     @Update("""
             UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
