@@ -72,3 +72,12 @@ npm.cmd run dev
 ```
 
 后端构建在根目录执行 `.\mvnw.cmd verify`，前端构建在 `frontend` 执行 `npm.cmd run build`。
+
+## 性能测试
+
+2026-12-24 在单机演示实例上完成 NFR-01 基准与 1000 并发压测，详见 [性能测试报告](docs/performance-test-report.md)，
+原始结果在 [performance-test-results.json](docs/performance-test-results.json)，压测脚本为
+[scripts/load-test.mjs](scripts/load-test.mjs)。
+
+- NFR-01（20 并发用户、1980 条历史订单、每类 100 次采样）：菜单查询 / 订单查询 / 下单全部成功，P95 分别为 80.5 / 149.0 / 101.1 ms，均 ≤ 2 s，通过。
+- 1000 并发（1000 个独立登录会话同时请求）：菜单查询 / 订单查询 / 下单均 1000/1000 成功，P95 分别为 992.3 / 270.2 / 2644.5 ms。
