@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { api, errorMessage } from '../api'
+import { api, ApiError, errorMessage, json } from '../api'
 import { formatPrice } from '../catalog'
 import { orderLabel, type Order, type OrderDetail } from '../orders'
 
@@ -11,12 +11,17 @@ const confirming = ref(false)
 const errorText = ref('')
 const successText = ref('')
 
-async function lookup() {
-  const value = code.value.trim()
-  if (!value) return
-  loading.value = true
+function clearLookup() {
+  detail.value = null
   errorText.value = ''
   successText.value = ''
+}
+
+async function lookup() {
+  const value = code.value.trim()
+  if (!value || loading.value || confirming.value) return
+  clearLookup()
+  loading.value = true
   try {
     detail.value = await api<OrderDetail>(`/staff/pickup-codes/${encodeURIComponent(value)}`)
   } catch (error) {
@@ -28,18 +33,20 @@ async function lookup() {
 }
 
 async function confirmDelivery() {
-  if (!detail.value) return
+  const order = detail.value?.order
+  if (!order?.pickupCode || order.pickupCode !== code.value.trim() || loading.value || confirming.value) return
   confirming.value = true
   errorText.value = ''
   successText.value = ''
   try {
     const updated = await api<Order>(
-      `/staff/pickup-codes/${encodeURIComponent(code.value.trim())}/confirm`, { method: 'POST' },
+      `/staff/orders/${order.id}/confirm-pickup`, json('POST', { pickupCode: order.pickupCode }),
     )
     successText.value = `订单 #${updated.id} 已确认交付。`
     detail.value = null
     code.value = ''
   } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) detail.value = null
     errorText.value = errorMessage(error, '确认交付失败，请重试。')
   } finally {
     confirming.value = false
@@ -55,7 +62,15 @@ async function confirmDelivery() {
     <form class="form" @submit.prevent="lookup">
       <label class="field">
         <span>取餐码</span>
-        <input v-model="code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required :disabled="loading || confirming">
+        <input
+          v-model="code"
+          maxlength="6"
+          inputmode="numeric"
+          pattern="[0-9]{6}"
+          required
+          :disabled="loading || confirming"
+          @input="clearLookup"
+        >
       </label>
       <button class="primary" type="submit" :disabled="loading || confirming">
         {{ loading ? '查询中…' : '查询取餐码' }}

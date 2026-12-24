@@ -227,7 +227,9 @@ h2 { font-size: 1.15rem; line-height: 1.35; }
 
 .order-actions { display: grid; gap: 1rem; margin-top: 1.15rem; }
 
-.order-actions button { justify-self: start; }
+.order-actions button, .order-actions a { justify-self: start; }
+
+.order-actions a { text-decoration: none; }
 
 .order-events { margin-top: 1.25rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
 

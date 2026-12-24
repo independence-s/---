@@ -116,9 +116,9 @@ interface OrderMapper {
     @Update("""
             UPDATE meal_orders
             SET status = 'COMPLETED', delivered_at = CURRENT_TIMESTAMP(6), pickup_code = NULL
-            WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'READY'
+            WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'READY' AND pickup_code = #{pickupCode}
             """)
-    int complete(long orderId, long stallId);
+    int complete(long orderId, long stallId, String pickupCode);
 
     @Update("""
             UPDATE meal_orders SET status = 'VOIDED', reason = #{reason}, pickup_code = NULL

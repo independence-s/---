@@ -174,17 +174,20 @@ class OrderService {
     }
 
     @Transactional
-    public Summary confirmPickup(long stallId, long actorId, String pickupCode) {
-        var summary = orders.findPickup(stallId, pickupCode);
-        if (summary == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到有效取餐码对应的订单");
+    public Summary confirmPickup(long orderId, long stallId, long actorId, String pickupCode) {
+        int changed = orders.complete(orderId, stallId, pickupCode);
+        var order = orders.findStallOrder(orderId, stallId);
+        if (order == null) {
+            throw notFound();
         }
-        int changed = orders.complete(summary.id(), stallId);
         if (changed == 0) {
-            throw conflict("订单状态已变化，请刷新后查看");
+            if (order.status() != Status.READY) {
+                throw conflict("订单已不在待取餐状态，请重新核验");
+            }
+            throw conflict("取餐码与此订单不匹配，请重新核验");
         }
-        orders.recordState(summary.id(), actorId, Status.READY, Status.COMPLETED, null);
-        return orders.findStallOrder(summary.id(), stallId);
+        orders.recordState(orderId, actorId, Status.READY, Status.COMPLETED, null);
+        return order;
     }
 
     private Detail detail(Summary order) {

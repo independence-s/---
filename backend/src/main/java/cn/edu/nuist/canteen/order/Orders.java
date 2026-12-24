@@ -6,11 +6,13 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
@@ -59,5 +61,11 @@ final class Orders {
     }
 
     record Voiding(@NotBlank @Size(max = 240) String reason) {
+    }
+
+    record PickupConfirmation(@NotBlank @Pattern(regexp = "[0-9]{6}") String pickupCode) {
+    }
+
+    record NoShow(@AssertTrue(message = "请确认本餐段已结束") boolean mealEnded) {
     }
 }

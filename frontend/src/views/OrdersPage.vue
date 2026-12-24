@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { api, ApiError, errorMessage, json } from '../api'
 import { formatPrice } from '../catalog'
 import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
@@ -56,37 +56,23 @@ async function load(id?: number) {
 }
 
 async function transition(action: Action) {
-  if (!detail.value) return
+  if (!detail.value || acting.value) return
+  if (action === 'no-show' && !window.confirm('确认本餐段已经结束，且这份餐仍未领取？')) return
   acting.value = true
   errorText.value = ''
   try {
-    const options = action === 'reject' || action === 'void'
-      ? json('POST', { reason: reason.value.trim() })
-      : { method: 'POST' }
+    let options: RequestInit = { method: 'POST' }
+    if (action === 'reject' || action === 'void') {
+      options = json('POST', { reason: reason.value.trim() })
+    } else if (action === 'no-show') {
+      options = json('POST', { mealEnded: true })
+    }
     const updated = await api<Order>(`${endpoint}/${detail.value.order.id}/${action}`, options)
     reason.value = ''
     await load(updated.id)
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) await load()
     errorText.value = errorMessage(error, '订单更新失败，请重试。')
-  } finally {
-    acting.value = false
-  }
-}
-
-async function confirmDelivery() {
-  if (!detail.value) return
-  const orderId = detail.value.order.id
-  const code = detail.value.order.pickupCode
-  if (!code) return
-  acting.value = true
-  errorText.value = ''
-  try {
-    await api<Order>(`/staff/pickup-codes/${encodeURIComponent(code)}/confirm`, { method: 'POST' })
-    await load(orderId)
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) await load(orderId)
-    errorText.value = errorMessage(error, '确认交付失败，请重试。')
   } finally {
     acting.value = false
   }
@@ -130,7 +116,7 @@ onUnmounted(() => request?.abort())
         <span class="tag" :class="{ mutedTag: !isActive(detail.order.status) }">{{ orderLabel[detail.order.status] }}</span>
       </div>
       <p v-if="detail.order.reason" class="alert">处理原因：{{ detail.order.reason }}</p>
-      <p v-if="detail.order.pickupCode" class="order-total">
+      <p v-if="!staff && detail.order.pickupCode" class="order-total">
         <span>取餐码</span>
         <strong class="price">{{ detail.order.pickupCode }}</strong>
       </p>
@@ -171,7 +157,7 @@ onUnmounted(() => request?.abort())
         </form>
       </div>
       <div v-else-if="detail.order.status === 'READY' && staff" class="order-actions">
-        <button class="primary" type="button" :disabled="acting || loading" @click="confirmDelivery()">确认交付</button>
+        <RouterLink class="secondary" to="/staff/pickup">前往取餐核验</RouterLink>
         <button class="secondary" type="button" :disabled="acting || loading" @click="transition('no-show')">标记未取餐</button>
         <form class="form" @submit.prevent="transition('void')">
           <label class="field">

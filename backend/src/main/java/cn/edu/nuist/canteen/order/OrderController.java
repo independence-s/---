@@ -4,6 +4,8 @@ import java.util.List;
 
 import cn.edu.nuist.canteen.account.CanteenPrincipal;
 import cn.edu.nuist.canteen.order.Orders.Detail;
+import cn.edu.nuist.canteen.order.Orders.NoShow;
+import cn.edu.nuist.canteen.order.Orders.PickupConfirmation;
 import cn.edu.nuist.canteen.order.Orders.Rejection;
 import cn.edu.nuist.canteen.order.Orders.Status;
 import cn.edu.nuist.canteen.order.Orders.Submission;
@@ -85,7 +87,8 @@ class OrderController {
     }
 
     @PostMapping("/staff/orders/{id}/no-show")
-    Summary noShow(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable long id) {
+    Summary noShow(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable long id,
+            @Valid @RequestBody NoShow request) {
         return orders.markNoShow(id, principal.accountId(), principal.stallId());
     }
 
@@ -94,8 +97,9 @@ class OrderController {
         return orders.pickup(principal.stallId(), code.strip());
     }
 
-    @PostMapping("/staff/pickup-codes/{code}/confirm")
-    Summary confirmPickup(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable String code) {
-        return orders.confirmPickup(principal.stallId(), principal.accountId(), code.strip());
+    @PostMapping("/staff/orders/{id}/confirm-pickup")
+    Summary confirmPickup(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable long id,
+            @Valid @RequestBody PickupConfirmation request) {
+        return orders.confirmPickup(id, principal.stallId(), principal.accountId(), request.pickupCode());
     }
 }

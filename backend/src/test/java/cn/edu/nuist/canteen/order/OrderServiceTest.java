@@ -138,24 +138,32 @@ class OrderServiceTest {
 
     @Test
     void confirmPickupCompletesReadyOrder() {
-        when(mapper.findPickup(10L, "123456")).thenReturn(summary(7L, Status.READY));
-        when(mapper.complete(7L, 10L)).thenReturn(1);
+        when(mapper.complete(7L, 10L, "123456")).thenReturn(1);
         when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.COMPLETED));
 
-        var result = service.confirmPickup(10L, 2L, "123456");
+        var result = service.confirmPickup(7L, 10L, 2L, "123456");
 
         assertEquals(Status.COMPLETED, result.status());
         verify(mapper).recordState(7L, 2L, Status.READY, Status.COMPLETED, null);
     }
 
     @Test
-    void confirmPickupRejectsUnknownCode() {
-        when(mapper.findPickup(10L, "000000")).thenReturn(null);
-
+    void confirmPickupRejectsUnknownOrder() {
         var error = assertThrows(ResponseStatusException.class,
-                () -> service.confirmPickup(10L, 2L, "000000"));
+                () -> service.confirmPickup(7L, 10L, 2L, "000000"));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+    }
+
+    @Test
+    void confirmPickupRejectsCodeForAnotherOrder() {
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.READY));
+
+        var error = assertThrows(ResponseStatusException.class,
+                () -> service.confirmPickup(7L, 10L, 2L, "654321"));
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper).complete(7L, 10L, "654321");
     }
 
     @Test
