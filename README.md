@@ -18,19 +18,35 @@ CREATE DATABASE IF NOT EXISTS canteen_ordering
     CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 ```
 
+后端启动时，Flyway 会在项目库中创建账号、食堂、窗口和菜品表。开发账号需要有运行本项目迁移所需的建表权限。
+
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `CANTEEN_DB_URL` | `jdbc:mysql://127.0.0.1:3306/canteen_ordering` | MySQL 地址和数据库名 |
 | `CANTEEN_DB_USERNAME` | `canteen_app` | 有权访问项目库的 MySQL 账号 |
 | `CANTEEN_DB_PASSWORD` | 空 | 该账号的密码 |
 | `CANTEEN_API_PORT` | `8080` | 修改时同步设置后端与前端运行配置 |
+| `CANTEEN_DEMO_DATA` | `false` | 在本地演示库中生成示例菜单和账号 |
+| `CANTEEN_DEMO_PASSWORD` | 空 | 首次生成演示账号时使用的密码，至少 12 个字符，最多 72 个 UTF-8 字节 |
 
 IDEA 的运行配置存放在 `.run`。数据库密码填在本机的环境变量里。可以在 **Run → Edit Configurations** 中复制一个取消勾选 **Store as project file** 的后端配置，再填写数据库凭据。
 
+## 首次演示
+
+在本地后端运行配置里设置 `CANTEEN_DEMO_DATA=true`，并为 `CANTEEN_DEMO_PASSWORD` 填入自选密码。首次成功启动会生成一个示例食堂、两个窗口和三个账号。后续启动保留已有菜单和账号。
+
+| 账号 | 角色与可用操作 |
+| --- | --- |
+| `demo-diner` | 师生账号，浏览食堂与窗口菜单 |
+| `demo-staff` | 一号窗口工作人员，维护本窗口菜品和接单状态 |
+| `demo-staff-2` | 二号窗口工作人员，维护本窗口菜品和接单状态 |
+
+使用相同的初始演示密码登录三个账号。浏览菜单可直接打开首页，窗口账号登录后进入窗口管理页。菜品售罄时仍显示在菜单中，下架后从公开菜单隐藏。
+
 ## 联调与构建
 
-前端地址是 [http://127.0.0.1:5173](http://127.0.0.1:5173)。Vite 将 `/api` 请求代理到后端。首页会访问 `GET /api/health`，由 Spring Boot 检查 MySQL 连接。
- 
+前端地址是 [http://127.0.0.1:5173](http://127.0.0.1:5173)。Vite 将 `/api` 请求代理到后端。可访问 [健康检查](http://127.0.0.1:5173/api/health) 验证后端与 MySQL 连接。
+
 后端和前端也可分别通过 IDEA Terminal 启动。
 
 ```powershell
