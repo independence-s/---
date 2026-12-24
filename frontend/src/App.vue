@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { errorMessage } from './api'
 import { refreshSession, signOut, user } from './session'
@@ -7,6 +7,7 @@ import { refreshSession, signOut, user } from './session'
 const router = useRouter()
 const notice = ref('')
 const leaving = ref(false)
+const initial = computed(() => (user.value?.username ?? '?').slice(0, 1).toUpperCase())
 
 onMounted(() => {
   void refreshSession().catch(() => {
@@ -31,7 +32,13 @@ async function handleLogout() {
 <template>
   <header class="topbar">
     <div class="topbar-content">
-      <RouterLink to="/" class="brand">信大食堂订餐</RouterLink>
+      <RouterLink to="/" class="brand">
+        <span class="brand-mark" aria-hidden="true">🍚</span>
+        <span class="brand-copy">
+          <strong class="brand-name">信大食堂</strong>
+          <span class="brand-sub">CAMPUS CANTEEN</span>
+        </span>
+      </RouterLink>
       <nav class="navigation" aria-label="主导航">
         <RouterLink to="/" exact-active-class="nav-active">浏览菜单</RouterLink>
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff" exact-active-class="nav-active">
@@ -49,10 +56,11 @@ async function handleLogout() {
       </nav>
       <div class="header-user">
         <template v-if="user">
+          <span class="avatar" aria-hidden="true">{{ initial }}</span>
           <span class="account-name">{{ user.username }}</span>
-          <button class="header-button" type="button" :disabled="leaving" @click="handleLogout">退出</button>
+          <button class="ghost-button" type="button" :disabled="leaving" @click="handleLogout">退出</button>
         </template>
-        <RouterLink v-else class="header-button" to="/login">登录</RouterLink>
+        <RouterLink v-else class="login-link" to="/login">登录</RouterLink>
       </div>
     </div>
   </header>

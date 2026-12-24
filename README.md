@@ -2,6 +2,13 @@
 
 课程项目使用 Java 21、Spring Boot、Maven、MyBatis、MySQL 8 和 Vue 3。后端位于 `backend`，前端位于 `frontend`。前端使用 TypeScript 和 Vite。
 
+## 前端界面
+
+前端使用 Element Plus 组件库，并参考 Dribbble 的点餐类界面做了校园食堂风格的视觉改版：暖米色背景、深绿主色配橙色强调，圆角卡片、菜品插画、粘性购物车条、订单状态时间线和取餐码大字提示。页面截图在 [docs/screenshots](docs/screenshots/)：
+
+- 顾客端：[菜单页](docs/screenshots/catalog-menu.png)、[我的订单](docs/screenshots/orders-diner.png)、[登录页](docs/screenshots/login.png)、[手机端菜单](docs/screenshots/mobile-catalog.png)
+- 窗口端：[窗口管理](docs/screenshots/staff-management.png)、[取餐核验](docs/screenshots/pickup-check.png)
+
 ## Windows 一键启动
 
 启动本机 MySQL 并创建项目库后，在 IDEA 终端的项目根目录执行。

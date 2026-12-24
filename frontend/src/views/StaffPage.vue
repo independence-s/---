@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, errorMessage, json } from '../api'
-import { formatPrice, saleLabel, type Dish, type Menu, type SaleStatus, type Stall } from '../catalog'
+import { dishEmoji, dishTone, formatPrice, saleLabel, type Dish, type Menu, type SaleStatus, type Stall } from '../catalog'
 
 const menu = ref<Menu | null>(null)
 const errorText = ref('')
@@ -13,6 +13,12 @@ const editing = ref<number | null>(null)
 const name = ref('')
 const price = ref('')
 const status = ref<SaleStatus>('AVAILABLE')
+
+function saleTagType(value: SaleStatus): 'success' | 'warning' | 'info' {
+  if (value === 'AVAILABLE') return 'success'
+  if (value === 'SOLD_OUT') return 'warning'
+  return 'info'
+}
 
 async function loadMenu() {
   loading.value = true
@@ -76,69 +82,87 @@ onMounted(loadMenu)
 </script>
 
 <template>
-  <h1>窗口管理</h1>
+  <section class="page-heading">
+    <div>
+      <p class="eyebrow">STAFF DESK · 窗口工作台</p>
+      <h1>窗口管理</h1>
+      <p class="subheading">管好这一方菜单：上下架、改价、切换接单状态。</p>
+    </div>
+  </section>
+
   <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
   <p v-if="successText" class="success" role="status">{{ successText }}</p>
   <p v-if="loading && !menu" class="muted" role="status">加载中…</p>
-  <button v-else-if="!menu" type="button" class="secondary" @click="loadMenu">重试</button>
-  <template v-if="menu">
-    <div class="panel section-heading stall-summary">
-      <div>
-        <h2>{{ menu.stall.name }}</h2>
-        <span class="tag" :class="{ mutedTag: !menu.stall.acceptingOrders }">
-          {{ menu.stall.acceptingOrders ? '可接单' : '暂停接单' }}
-        </span>
-      </div>
-      <button type="button" class="secondary" :disabled="changingStall || saving" @click="toggleOrders">
-        {{ menu.stall.acceptingOrders ? '暂停接单' : '恢复接单' }}
-      </button>
-    </div>
+  <el-button v-else-if="!menu" round @click="loadMenu">重试</el-button>
 
-    <div class="staff-grid">
-      <section class="panel menu">
-        <div class="section-heading">
-          <h2>本窗口菜品</h2>
-          <button v-if="editing !== null" class="secondary" type="button" :disabled="saving" @click="editDish(null)">
-            新增菜品
-          </button>
+  <template v-if="menu">
+    <section class="panel staff-hero">
+      <div class="staff-hero__id">
+        <span class="staff-hero__emoji" aria-hidden="true">🍳</span>
+        <div>
+          <p class="eyebrow">当前窗口</p>
+          <h2>{{ menu.stall.name }}</h2>
         </div>
-        <ul v-if="menu.dishes.length" class="dish-list">
-          <li v-for="dish in menu.dishes" :key="dish.id" class="dish-row">
-            <span class="dish-name">{{ dish.name }}</span>
-            <span class="tag" :class="{ mutedTag: dish.saleStatus !== 'AVAILABLE' }">{{ saleLabel[dish.saleStatus] }}</span>
-            <span class="price">{{ formatPrice(dish.price) }}</span>
-            <button
-              type="button"
-              class="secondary edit-button"
-              :aria-label="`编辑${dish.name}`"
-              :disabled="saving"
-              @click="editDish(dish)"
-            >编辑</button>
+      </div>
+      <div class="staff-hero__actions">
+        <el-tag round :type="menu.stall.acceptingOrders ? 'success' : 'warning'">
+          {{ menu.stall.acceptingOrders ? '可接单' : '暂停接单' }}
+        </el-tag>
+        <el-button round :loading="changingStall" :disabled="saving" @click="toggleOrders">
+          {{ menu.stall.acceptingOrders ? '暂停接单' : '恢复接单' }}
+        </el-button>
+      </div>
+    </section>
+
+    <div class="staff-layout">
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>本窗口菜品</h2>
+          <span class="count-badge">{{ menu.dishes.length }}</span>
+        </div>
+
+        <ul v-if="menu.dishes.length" class="staff-dish-list">
+          <li v-for="dish in menu.dishes" :key="dish.id" class="staff-dish">
+            <span class="staff-dish__emoji" :class="`dish-art--${dishTone(dish.id)}`" aria-hidden="true">
+              {{ dishEmoji(dish.name) }}
+            </span>
+            <div class="staff-dish__body">
+              <strong>{{ dish.name }}</strong>
+            </div>
+            <el-tag size="small" round :type="saleTagType(dish.saleStatus)">{{ saleLabel[dish.saleStatus] }}</el-tag>
+            <span class="staff-dish__price">{{ formatPrice(dish.price) }}</span>
+            <el-button size="small" round :disabled="saving" :aria-label="`编辑${dish.name}`" @click="editDish(dish)">
+              编辑
+            </el-button>
           </li>
         </ul>
-        <p v-else class="muted">暂无菜品。</p>
+        <el-empty v-else class="staff-empty" description="暂无菜品" />
+
+        <el-button v-if="editing !== null" round :disabled="saving" @click="editDish(null)">新增菜品</el-button>
       </section>
 
       <section class="panel editor" aria-labelledby="dish-editor-title">
+        <p class="eyebrow">EDITOR</p>
         <h2 id="dish-editor-title">{{ editing === null ? '新增菜品' : '编辑菜品' }}</h2>
+        <p class="subheading">修改后立即对师生生效，历史订单仍保留原价格快照。</p>
         <form class="form" @submit.prevent="saveDish">
           <label class="field">
             <span>菜名</span>
-            <input v-model="name" maxlength="80" required :disabled="saving">
+            <el-input v-model="name" maxlength="80" placeholder="例如：鸡腿饭" :disabled="saving" />
           </label>
           <label class="field">
             <span>价格（元）</span>
-            <input v-model="price" inputmode="decimal" pattern="[0-9]{1,8}([.][0-9]{1,2})?" required :disabled="saving">
+            <el-input v-model="price" inputmode="decimal" placeholder="0.00" :disabled="saving" />
           </label>
           <label class="field">
             <span>销售状态</span>
-            <select v-model="status" :disabled="saving">
-              <option v-for="(label, value) in saleLabel" :key="value" :value="value">{{ label }}</option>
-            </select>
+            <el-select v-model="status" :disabled="saving">
+              <el-option v-for="(label, value) in saleLabel" :key="value" :label="label" :value="value" />
+            </el-select>
           </label>
-          <button type="submit" class="primary" :disabled="saving || changingStall">
+          <el-button type="primary" round :loading="saving" :disabled="changingStall" native-type="submit">
             {{ saving ? '保存中…' : '保存菜品' }}
-          </button>
+          </el-button>
         </form>
       </section>
     </div>

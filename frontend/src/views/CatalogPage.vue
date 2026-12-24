@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { ArrowRight, Minus, Plus, Search } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
-import { formatPrice, saleLabel, type Canteen, type Menu, type Stall } from '../catalog'
+import { dishEmoji, dishTone, formatPrice, saleLabel, type Canteen, type Menu, type Stall } from '../catalog'
 import type { OrderDetail } from '../orders'
 import { user } from '../session'
 
@@ -13,6 +14,7 @@ const stallId = ref<number | null>(null)
 const menu = ref<Menu | null>(null)
 const loading = ref(false)
 const errorText = ref('')
+const keyword = ref('')
 let activeRequest: AbortController | undefined
 const router = useRouter()
 const quantities = ref<Record<number, number>>({})
@@ -25,6 +27,12 @@ const cart = computed(() => (menu.value?.dishes ?? [])
 const total = computed(() => cart.value.reduce(
   (sum, item) => sum + Math.round(item.expectedPrice * 100) * item.quantity, 0,
 ) / 100)
+const cartCount = computed(() => cart.value.reduce((sum, item) => sum + item.quantity, 0))
+const filteredDishes = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  const dishes = menu.value?.dishes ?? []
+  return term ? dishes.filter(dish => dish.name.toLowerCase().includes(term)) : dishes
+})
 
 function clearCart() {
   quantities.value = {}
@@ -121,6 +129,7 @@ async function selectStall(id: number) {
   if (stallId.value !== null && stallId.value !== id) clearCart()
   stallId.value = id
   menu.value = null
+  keyword.value = ''
   try {
     const result = await api<Menu>(`/catalog/stalls/${id}/menu`, { signal })
     if (!signal.aborted) menu.value = result
@@ -142,23 +151,35 @@ onUnmounted(() => activeRequest?.abort())
 </script>
 
 <template>
-  <h1>食堂菜单</h1>
-  <div class="catalog-grid">
-    <aside class="panel selectors" aria-label="食堂和窗口">
-      <label class="field">
-        <span>食堂</span>
-        <select
-          :value="canteenId"
-          :disabled="!canteens.length || submitting"
-          @change="selectCanteen(Number(($event.target as HTMLSelectElement).value))"
-        >
-          <option v-if="!canteens.length" :value="null">暂无食堂</option>
-          <option v-for="canteen in canteens" :key="canteen.id" :value="canteen.id">{{ canteen.name }}</option>
-        </select>
-      </label>
+  <section class="page-heading catalog-heading">
+    <div>
+      <p class="eyebrow">TODAY'S MENU · 今日菜单</p>
+      <h1>今天，想吃点<span class="accent">什么</span>？</h1>
+      <p class="subheading">提前下单，到点自取——把排队的时间留给生活。</p>
+    </div>
+    <div class="hero-ribbon" aria-hidden="true">
+      <span class="hero-ribbon__emoji">🍱</span>
+      <div>
+        <strong>{{ menu?.stall.name ?? '选一个窗口' }}</strong>
+        <span>{{ menu ? `${menu.dishes.length} 道菜品` : '试试左侧窗口' }}</span>
+      </div>
+    </div>
+  </section>
 
-      <section aria-labelledby="stalls-heading">
-        <h2 id="stalls-heading" class="small-heading">窗口</h2>
+  <div class="catalog-layout">
+    <aside class="catalog-side" aria-label="食堂和窗口">
+      <div class="panel side-card">
+        <p class="mini-label">选择食堂</p>
+        <el-select
+          v-model="canteenId"
+          :disabled="!canteens.length || submitting"
+          placeholder="请选择食堂"
+          @change="selectCanteen(Number($event))"
+        >
+          <el-option v-for="canteen in canteens" :key="canteen.id" :label="canteen.name" :value="canteen.id" />
+        </el-select>
+
+        <p class="mini-label">选择窗口</p>
         <ul v-if="stalls.length" class="stall-list">
           <li v-for="stall in stalls" :key="stall.id">
             <button
@@ -168,61 +189,107 @@ onUnmounted(() => activeRequest?.abort())
               :disabled="submitting"
               @click="selectStall(stall.id)"
             >
-              {{ stall.name }}
+              <span class="stall-dot" aria-hidden="true"></span>
+              <span class="stall-name">{{ stall.name }}</span>
+              <span v-if="!stall.acceptingOrders" class="micro-tag">暂停</span>
             </button>
           </li>
         </ul>
         <p v-else class="muted">暂无窗口</p>
-      </section>
+      </div>
+
+      <div class="side-note">
+        <span aria-hidden="true">🍃</span>
+        <p><strong>先点单，到点取。</strong><br>下单后可在「我的订单」查看进度和取餐码。</p>
+      </div>
     </aside>
 
-    <section class="panel menu" aria-label="窗口菜单" :aria-busy="loading">
-      <p v-if="loading" role="status" class="muted">加载中…</p>
+    <section class="panel menu-panel" aria-label="窗口菜单" :aria-busy="loading">
+      <div v-if="loading" class="menu-loading">
+        <el-skeleton :rows="6" animated />
+      </div>
       <div v-else-if="errorText" class="feedback">
         <p role="alert" class="alert">{{ errorText }}</p>
-        <button class="secondary" type="button" @click="retry">重试</button>
+        <el-button round @click="retry">重试</el-button>
       </div>
       <template v-else-if="menu">
-        <div class="section-heading">
-          <h2>{{ menu.stall.name }}</h2>
-          <span class="tag" :class="{ mutedTag: !menu.stall.acceptingOrders }">
-            {{ menu.stall.acceptingOrders ? '可接单' : '暂停接单' }}
-          </span>
+        <div class="menu-head">
+          <div>
+            <p class="eyebrow">WINDOW</p>
+            <h2>{{ menu.stall.name }}</h2>
+            <p class="menu-head__sub">{{ menu.dishes.length }} 道菜品 · 窗口现做 · 到点自取</p>
+          </div>
+          <el-tag round :type="menu.stall.acceptingOrders ? 'success' : 'warning'">
+            {{ menu.stall.acceptingOrders ? '正在接单' : '暂停接单' }}
+          </el-tag>
         </div>
-        <ul v-if="menu.dishes.length" class="dish-list">
-          <li v-for="dish in menu.dishes" :key="dish.id" class="dish-row">
-            <span class="dish-name">{{ dish.name }}</span>
-            <span v-if="dish.saleStatus !== 'AVAILABLE'" class="tag mutedTag">{{ saleLabel[dish.saleStatus] }}</span>
-            <span class="price">{{ formatPrice(dish.price) }}</span>
-            <div
-              v-if="user?.role === 'DINER' && menu.stall.acceptingOrders && dish.saleStatus === 'AVAILABLE'"
-              class="quantity-stepper"
-            >
-              <button
-                class="secondary" type="button" :aria-label="`减少${dish.name}`"
-                :disabled="submitting || !quantities[dish.id]" @click="adjust(dish.id, -1)"
-              >−</button>
-              <span>{{ quantities[dish.id] ?? 0 }}</span>
-              <button
-                class="secondary" type="button" :aria-label="`添加${dish.name}`"
-                :disabled="submitting" @click="adjust(dish.id, 1)"
-              >+</button>
+
+        <div class="menu-toolbar">
+          <el-input v-model="keyword" placeholder="搜索菜品，如：鸡腿饭" clearable aria-label="搜索菜品">
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+        </div>
+
+        <div v-if="filteredDishes.length" class="dish-grid">
+          <article
+            v-for="dish in filteredDishes"
+            :key="dish.id"
+            class="dish-card"
+            :class="{ 'is-soldout': dish.saleStatus !== 'AVAILABLE' }"
+          >
+            <div class="dish-art" :class="`dish-art--${dishTone(dish.id)}`" aria-hidden="true">
+              {{ dishEmoji(dish.name) }}
             </div>
-          </li>
-        </ul>
-        <p v-else class="muted">此窗口暂无上架菜品。</p>
-        <p v-if="orderError" class="alert" role="alert">{{ orderError }}</p>
-        <div v-if="user?.role === 'DINER' && cart.length" class="order-total">
-          <span>合计 <strong class="price">{{ formatPrice(total) }}</strong></span>
-          <button class="primary" type="button" :disabled="submitting || !menu.stall.acceptingOrders" @click="submitOrder">
-            {{ submitting ? '提交中…' : '提交订单' }}
-          </button>
+            <div class="dish-main">
+              <div class="dish-top">
+                <h3 class="dish-name">{{ dish.name }}</h3>
+                <el-tag v-if="dish.saleStatus !== 'AVAILABLE'" size="small" type="warning" round>
+                  {{ saleLabel[dish.saleStatus] }}
+                </el-tag>
+              </div>
+              <p class="dish-desc">{{ dish.saleStatus === 'AVAILABLE' ? '窗口现做 · 到点自取' : '暂时无法供应' }}</p>
+              <div class="dish-bottom">
+                <span class="dish-price"><small>¥</small>{{ formatPrice(dish.price).replace('¥', '') }}</span>
+                <div
+                  v-if="user?.role === 'DINER' && menu.stall.acceptingOrders && dish.saleStatus === 'AVAILABLE'"
+                  class="quantity-stepper"
+                >
+                  <el-button circle size="small" :aria-label="`减少${dish.name}`" :disabled="submitting || !quantities[dish.id]" @click="adjust(dish.id, -1)">
+                    <el-icon><Minus /></el-icon>
+                  </el-button>
+                  <span class="quantity-value">{{ quantities[dish.id] ?? 0 }}</span>
+                  <el-button circle size="small" :aria-label="`添加${dish.name}`" :disabled="submitting" @click="adjust(dish.id, 1)">
+                    <el-icon><Plus /></el-icon>
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
-        <RouterLink v-else-if="!user && menu.stall.acceptingOrders && menu.dishes.length" to="/login">
-          登录后下单
+        <el-empty v-else class="menu-empty" description="没有找到这道菜" />
+
+        <p v-if="orderError" class="alert" role="alert">{{ orderError }}</p>
+
+        <div v-if="user?.role === 'DINER' && cart.length" class="cart-bar">
+          <span class="cart-count">{{ cartCount }}</span>
+          <span class="cart-amount">已选 {{ cartCount }} 件 · 合计</span>
+          <strong class="cart-total">{{ formatPrice(total) }}</strong>
+          <el-button
+            class="cart-submit"
+            type="primary"
+            round
+            :disabled="submitting || !menu.stall.acceptingOrders"
+            @click="submitOrder"
+          >
+            {{ submitting ? '提交中…' : '提交订单' }}
+            <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+          </el-button>
+        </div>
+        <RouterLink v-else-if="!user && menu.stall.acceptingOrders && menu.dishes.length" class="login-cta" to="/login">
+          登录后下单 <el-icon><ArrowRight /></el-icon>
         </RouterLink>
       </template>
-      <p v-else class="muted">当前没有可查看的窗口菜单。</p>
+      <el-empty v-else description="当前没有可查看的窗口菜单" />
     </section>
   </div>
 </template>

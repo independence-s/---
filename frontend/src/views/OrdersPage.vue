@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
-import { formatPrice } from '../catalog'
+import { dishEmoji, formatPrice } from '../catalog'
 import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
 
 const { staff } = defineProps<{ staff: boolean }>()
 const endpoint = staff ? '/staff/orders' : '/orders'
 const route = useRoute()
+const router = useRouter()
 const orders = ref<Order[]>([])
 const activeId = ref<number | null>(null)
 const detail = ref<OrderDetail | null>(null)
@@ -20,8 +23,26 @@ let request: AbortController | undefined
 
 type Action = 'accept' | 'reject' | 'cancel' | 'ready' | 'void' | 'no-show'
 
-function isActive(status: OrderStatus) {
-  return status === 'PENDING' || status === 'PREPARING' || status === 'READY'
+const actionMessage: Record<Action, string> = {
+  accept: '已接单',
+  reject: '已拒单',
+  cancel: '订单已取消',
+  ready: '已标记备餐完成',
+  void: '订单已作废',
+  'no-show': '已标记未取餐',
+}
+
+const stepIndex = computed(() => {
+  const status = detail.value?.order.status
+  if (status === 'PENDING') return 0
+  if (status === 'PREPARING') return 1
+  if (status === 'READY') return 2
+  if (status === 'COMPLETED') return 3
+  return -1
+})
+
+function statusClass(status: OrderStatus) {
+  return `status-${status.toLowerCase()}`
 }
 
 async function load(id?: number) {
@@ -70,6 +91,7 @@ async function transition(action: Action) {
     const updated = await api<Order>(`${endpoint}/${detail.value.order.id}/${action}`, options)
     reason.value = ''
     await load(updated.id)
+    ElMessage.success(actionMessage[action])
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) await load()
     errorText.value = errorMessage(error, '订单更新失败，请重试。')
@@ -83,100 +105,146 @@ onUnmounted(() => request?.abort())
 </script>
 
 <template>
-  <div class="section-heading orders-heading">
-    <h1>{{ staff ? '窗口订单' : '我的订单' }}</h1>
-    <button type="button" class="secondary" :disabled="acting || loading" @click="load()">刷新订单</button>
-  </div>
-  <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
-  <p v-if="loading" class="muted" role="status">加载订单中…</p>
-  <p v-else-if="!orders.length && !errorText" class="muted">暂无订单。</p>
+  <section class="page-heading">
+    <div>
+      <p class="eyebrow">{{ staff ? 'ORDER QUEUE · 窗口订单' : 'MY ORDERS · 我的订单' }}</p>
+      <h1>{{ staff ? '窗口订单' : '我的订单' }}</h1>
+      <p class="subheading">{{ staff ? '接单、备餐、交付，一屏看清。' : '每一笔都看得见：进度、取餐码和操作记录。' }}</p>
+    </div>
+    <el-button round :loading="loading" @click="load()">
+      <el-icon style="margin-right: .35rem"><Refresh /></el-icon>刷新订单
+    </el-button>
+  </section>
 
-  <div v-if="orders.length" class="orders-grid">
-    <section class="panel" aria-label="订单列表" :aria-busy="loading">
-      <ul class="stall-list">
+  <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
+  <p v-if="loading && !orders.length" class="muted" role="status">加载订单中…</p>
+  <el-empty v-else-if="!orders.length && !loading && !errorText" description="还没有订单" />
+
+  <div v-if="orders.length" class="orders-layout">
+    <section class="panel order-list-panel" aria-label="订单列表" :aria-busy="loading">
+      <div class="panel-heading">
+        <h2>订单列表</h2>
+        <span class="count-badge">{{ orders.length }}</span>
+      </div>
+      <ul class="order-cards">
         <li v-for="order in orders" :key="order.id">
           <button
             type="button"
-            class="stall-button order-list-button"
+            class="order-card"
+            :class="{ 'is-active': activeId === order.id }"
             :aria-pressed="activeId === order.id"
             :disabled="acting"
             @click="load(order.id)"
           >
-            <span>{{ staff ? `订单 #${order.id}` : order.stallName }}</span>
-            <span class="tag" :class="{ mutedTag: !isActive(order.status) }">{{ orderLabel[order.status] }}</span>
-            <small>{{ dateFormat.format(new Date(order.createdAt)) }}</small>
+            <div class="order-card__top">
+              <span class="order-id">{{ staff ? `订单 #${order.id}` : order.stallName }}</span>
+              <span class="status-chip" :class="statusClass(order.status)">{{ orderLabel[order.status] }}</span>
+            </div>
+            <div class="order-card__meta">
+              <span>{{ dateFormat.format(new Date(order.createdAt)) }}</span>
+              <strong>{{ formatPrice(order.total) }}</strong>
+            </div>
           </button>
         </li>
       </ul>
     </section>
 
-    <section v-if="detail" class="panel menu" aria-label="订单明细">
-      <div class="section-heading">
-        <h2>订单 #{{ detail.order.id }}</h2>
-        <span class="tag" :class="{ mutedTag: !isActive(detail.order.status) }">{{ orderLabel[detail.order.status] }}</span>
+    <section v-if="detail" class="panel order-detail-panel" aria-label="订单明细">
+      <div class="detail-top">
+        <div>
+          <p class="eyebrow">ORDER DETAIL</p>
+          <h2>订单 #{{ detail.order.id }}</h2>
+        </div>
+        <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
       </div>
+
+      <el-steps v-if="stepIndex >= 0" :active="stepIndex" finish-status="success" align-center class="order-steps">
+        <el-step title="待接单" />
+        <el-step title="备餐中" />
+        <el-step title="待取餐" />
+        <el-step title="已取餐" />
+      </el-steps>
+
+      <div v-if="!staff && detail.order.pickupCode" class="pickup-ticket">
+        <span class="pickup-ticket__label">取餐码 · PICKUP CODE</span>
+        <span class="pickup-ticket__code">{{ detail.order.pickupCode }}</span>
+        <span class="pickup-ticket__hint">到「{{ detail.order.stallName }}」窗口出示</span>
+      </div>
+
       <p v-if="detail.order.reason" class="alert">处理原因：{{ detail.order.reason }}</p>
-      <p v-if="!staff && detail.order.pickupCode" class="order-total">
-        <span>取餐码</span>
-        <strong class="price">{{ detail.order.pickupCode }}</strong>
-      </p>
-      <p v-if="detail.order.deliveredAt" class="muted">
+      <p v-if="detail.order.deliveredAt" class="delivery-time">
         交付时间：{{ dateFormat.format(new Date(detail.order.deliveredAt)) }}
       </p>
-      <ul class="dish-list">
-        <li v-for="item in detail.items" :key="item.dishId" class="dish-row">
-          <span class="dish-name">{{ item.dishName }}</span>
-          <span>{{ formatPrice(item.unitPrice) }} × {{ item.quantity }}</span>
+
+      <ul class="detail-lines">
+        <li v-for="item in detail.items" :key="item.dishId" class="detail-line">
+          <span class="detail-line__emoji" aria-hidden="true">{{ dishEmoji(item.dishName) }}</span>
+          <span class="detail-line__name">{{ item.dishName }}</span>
+          <span class="detail-line__qty">×{{ item.quantity }}</span>
+          <span class="detail-line__price">{{ formatPrice(item.unitPrice) }}</span>
         </li>
       </ul>
-      <p class="order-total">应付金额 <strong class="price">{{ formatPrice(detail.order.total) }}</strong></p>
+      <div class="detail-total">
+        <span>应付金额</span>
+        <strong>{{ formatPrice(detail.order.total) }}</strong>
+      </div>
 
       <div v-if="detail.order.status === 'PENDING' && staff" class="order-actions">
-        <button class="primary" type="button" :disabled="acting || loading" @click="transition('accept')">接单</button>
-        <form class="form" @submit.prevent="transition('reject')">
+        <div class="action-row">
+          <el-button type="primary" round :disabled="acting || loading" @click="transition('accept')">接单</el-button>
+        </div>
+        <form class="action-form" @submit.prevent="transition('reject')">
           <label class="field">
             <span>拒单原因</span>
-            <input v-model="reason" maxlength="240" required :disabled="acting || loading">
+            <el-input v-model="reason" maxlength="240" placeholder="请填写拒单原因" :disabled="acting || loading" />
           </label>
-          <button class="secondary" type="submit" :disabled="acting || loading || !reason.trim()">拒单</button>
+          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">拒单</el-button>
         </form>
       </div>
       <div v-else-if="detail.order.status === 'PENDING'" class="order-actions">
-        <button class="secondary" type="button" :disabled="acting || loading" @click="transition('cancel')">
-          取消订单
-        </button>
+        <div class="action-row">
+          <el-button round :disabled="acting || loading" @click="transition('cancel')">取消订单</el-button>
+        </div>
       </div>
       <div v-else-if="detail.order.status === 'PREPARING' && staff" class="order-actions">
-        <button class="primary" type="button" :disabled="acting || loading" @click="transition('ready')">备餐完成</button>
-        <form class="form" @submit.prevent="transition('void')">
+        <div class="action-row">
+          <el-button type="primary" round :disabled="acting || loading" @click="transition('ready')">备餐完成</el-button>
+        </div>
+        <form class="action-form" @submit.prevent="transition('void')">
           <label class="field">
             <span>作废原因</span>
-            <input v-model="reason" maxlength="240" required :disabled="acting || loading">
+            <el-input v-model="reason" maxlength="240" placeholder="请填写作废原因" :disabled="acting || loading" />
           </label>
-          <button class="secondary" type="submit" :disabled="acting || loading || !reason.trim()">作废订单</button>
+          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">作废订单</el-button>
         </form>
       </div>
       <div v-else-if="detail.order.status === 'READY' && staff" class="order-actions">
-        <RouterLink class="secondary" to="/staff/pickup">前往取餐核验</RouterLink>
-        <button class="secondary" type="button" :disabled="acting || loading" @click="transition('no-show')">标记未取餐</button>
-        <form class="form" @submit.prevent="transition('void')">
+        <div class="action-row">
+          <el-button type="primary" round :disabled="acting || loading" @click="router.push('/staff/pickup')">前往取餐核验</el-button>
+          <el-button round :disabled="acting || loading" @click="transition('no-show')">标记未取餐</el-button>
+        </div>
+        <form class="action-form" @submit.prevent="transition('void')">
           <label class="field">
             <span>作废原因</span>
-            <input v-model="reason" maxlength="240" required :disabled="acting || loading">
+            <el-input v-model="reason" maxlength="240" placeholder="请填写作废原因" :disabled="acting || loading" />
           </label>
-          <button class="secondary" type="submit" :disabled="acting || loading || !reason.trim()">作废订单</button>
+          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">作废订单</el-button>
         </form>
       </div>
 
       <section v-if="detail.events?.length" class="order-events" aria-label="操作记录">
         <h3>操作记录</h3>
-        <ol>
-          <li v-for="event in detail.events" :key="event.id">
-            {{ dateFormat.format(new Date(event.createdAt)) }} · {{ event.actorUsername }} ·
-            {{ event.previousStatus ? orderLabel[event.previousStatus] : '—' }} → {{ orderLabel[event.newStatus] }}
+        <el-timeline>
+          <el-timeline-item
+            v-for="event in detail.events"
+            :key="event.id"
+            :timestamp="dateFormat.format(new Date(event.createdAt))"
+            placement="top"
+          >
+            {{ event.actorUsername }} · {{ event.previousStatus ? orderLabel[event.previousStatus] : '—' }} → {{ orderLabel[event.newStatus] }}
             <span v-if="event.reason">（{{ event.reason }}）</span>
-          </li>
-        </ol>
+          </el-timeline-item>
+        </el-timeline>
       </section>
     </section>
   </div>

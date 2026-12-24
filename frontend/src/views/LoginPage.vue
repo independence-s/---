@@ -31,19 +31,49 @@ async function submit() {
 </script>
 
 <template>
-  <section class="panel login-panel">
-    <h1>登录</h1>
-    <form class="form" @submit.prevent="submit">
-      <label class="field">
-        <span>账号</span>
-        <input v-model="username" autocomplete="username" maxlength="64" required>
-      </label>
-      <label class="field">
-        <span>密码</span>
-        <input v-model="password" type="password" autocomplete="current-password" required>
-      </label>
-      <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
-      <button class="primary" type="submit" :disabled="submitting">{{ submitting ? '登录中…' : '登录' }}</button>
-    </form>
-  </section>
+  <div class="login-stage">
+    <section class="login-art">
+      <p class="eyebrow eyebrow--light">CAMPUS CANTEEN · 信大食堂</p>
+      <h1>好好吃饭，<br>是今天的<span class="accent">头等大事</span>。</h1>
+      <p class="login-art__text">提前点单，错峰自取。用手机就能看菜单、下单，凭取餐码到窗口拿走。</p>
+      <div class="login-art__chips">
+        <span>🍚 今日菜单</span>
+        <span>⏱ 错峰自取</span>
+        <span>🎫 取餐码</span>
+      </div>
+    </section>
+
+    <section class="panel login-panel">
+      <p class="eyebrow">WELCOME BACK</p>
+      <h2>登录账号</h2>
+      <p class="subheading">师生账号可下单，窗口账号可接单。</p>
+      <form class="form" @submit.prevent="submit">
+        <label class="field">
+          <span>账号</span>
+          <el-input
+            v-model="username"
+            size="large"
+            autocomplete="username"
+            maxlength="64"
+            placeholder="请输入账号"
+          />
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <el-input
+            v-model="password"
+            type="password"
+            size="large"
+            autocomplete="current-password"
+            placeholder="请输入密码"
+          />
+        </label>
+        <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
+        <el-button class="block" type="primary" size="large" round native-type="submit" :loading="submitting">
+          {{ submitting ? '登录中…' : '登录' }}
+        </el-button>
+      </form>
+      <p class="login-hint">演示账号：demo-diner · demo-staff · demo-staff-2</p>
+    </section>
+  </div>
 </template>

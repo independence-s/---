@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
-import { formatPrice } from '../catalog'
-import { orderLabel, type Order, type OrderDetail } from '../orders'
+import { dishEmoji, formatPrice } from '../catalog'
+import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
 
 const code = ref('')
 const detail = ref<OrderDetail | null>(null)
@@ -10,6 +11,10 @@ const loading = ref(false)
 const confirming = ref(false)
 const errorText = ref('')
 const successText = ref('')
+
+function statusClass(status: OrderStatus) {
+  return `status-${status.toLowerCase()}`
+}
 
 function clearLookup() {
   detail.value = null
@@ -55,46 +60,58 @@ async function confirmDelivery() {
 </script>
 
 <template>
-  <h1>取餐核验</h1>
-  <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
-  <p v-if="successText" class="success" role="status">{{ successText }}</p>
-  <section class="panel">
-    <form class="form" @submit.prevent="lookup">
-      <label class="field">
-        <span>取餐码</span>
-        <input
-          v-model="code"
-          maxlength="6"
-          inputmode="numeric"
-          pattern="[0-9]{6}"
-          required
-          :disabled="loading || confirming"
-          @input="clearLookup"
-        >
-      </label>
-      <button class="primary" type="submit" :disabled="loading || confirming">
+  <section class="pickup-hero">
+    <p class="eyebrow">PICKUP CHECK · 取餐核验</p>
+    <h1>核对取餐码，<span class="accent">把餐交到手上</span></h1>
+    <p class="subheading">输入师生订单上的 6 位取餐码，核对订单与金额后确认交付。</p>
+    <form class="pickup-form" @submit.prevent="lookup">
+      <el-input
+        v-model="code"
+        class="pickup-code-input"
+        maxlength="6"
+        inputmode="numeric"
+        placeholder="000000"
+        aria-label="取餐码"
+        :disabled="loading || confirming"
+        @input="clearLookup"
+      >
+        <template #prefix><el-icon><Search /></el-icon></template>
+      </el-input>
+      <el-button type="primary" size="large" round :loading="loading" :disabled="confirming" native-type="submit">
         {{ loading ? '查询中…' : '查询取餐码' }}
-      </button>
+      </el-button>
     </form>
   </section>
 
-  <section v-if="detail" class="panel menu" aria-label="取餐订单">
-    <div class="section-heading">
-      <h2>订单 #{{ detail.order.id }}</h2>
-      <span class="tag">{{ orderLabel[detail.order.status] }}</span>
+  <el-alert v-if="errorText" class="notice" :title="errorText" type="error" show-icon :closable="false" />
+  <el-alert v-if="successText" class="notice" :title="successText" type="success" show-icon :closable="false" />
+
+  <section v-if="detail" class="panel pickup-result" aria-label="取餐订单">
+    <div class="detail-top">
+      <div>
+        <p class="eyebrow">ORDER DETAIL</p>
+        <h2>订单 #{{ detail.order.id }}</h2>
+      </div>
+      <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
     </div>
     <p class="muted">{{ detail.order.stallName }}</p>
-    <ul class="dish-list">
-      <li v-for="item in detail.items" :key="item.dishId" class="dish-row">
-        <span class="dish-name">{{ item.dishName }}</span>
-        <span>{{ formatPrice(item.unitPrice) }} × {{ item.quantity }}</span>
+
+    <ul class="detail-lines">
+      <li v-for="item in detail.items" :key="item.dishId" class="detail-line">
+        <span class="detail-line__emoji" aria-hidden="true">{{ dishEmoji(item.dishName) }}</span>
+        <span class="detail-line__name">{{ item.dishName }}</span>
+        <span class="detail-line__qty">×{{ item.quantity }}</span>
+        <span class="detail-line__price">{{ formatPrice(item.unitPrice) }}</span>
       </li>
     </ul>
-    <p class="order-total">应付金额 <strong class="price">{{ formatPrice(detail.order.total) }}</strong></p>
-    <div class="order-actions">
-      <button class="primary" type="button" :disabled="confirming || loading" @click="confirmDelivery">
+    <div class="detail-total">
+      <span>应付金额</span>
+      <strong>{{ formatPrice(detail.order.total) }}</strong>
+    </div>
+    <div class="pickup-actions">
+      <el-button type="primary" round :loading="confirming" :disabled="loading" @click="confirmDelivery">
         确认交付
-      </button>
+      </el-button>
     </div>
   </section>
 </template>
