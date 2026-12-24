@@ -1,0 +1,63 @@
+package cn.edu.nuist.canteen.order;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+final class Orders {
+
+    private Orders() {
+    }
+
+    enum Status {
+        PENDING, PREPARING, READY, COMPLETED, CANCELLED, REJECTED, VOIDED, NO_SHOW
+    }
+
+    record Summary(long id, long stallId, String stallName, Status status, BigDecimal total, String reason,
+                   String pickupCode, Instant deliveredAt, Instant createdAt) {
+    }
+
+    record StateEvent(long id, long actorId, String actorUsername, Status previousStatus, Status newStatus,
+                      String reason, Instant createdAt) {
+    }
+
+    record Detail(Summary order, List<Line> items, List<StateEvent> events) {
+    }
+
+    record Line(long dishId, String dishName, BigDecimal unitPrice, int quantity) {
+        BigDecimal subtotal() {
+            return unitPrice.multiply(BigDecimal.valueOf(quantity));
+        }
+    }
+
+    record DishQuote(long dishId, String dishName, BigDecimal unitPrice) {
+    }
+
+    record Submission(
+            @NotNull @Positive Long stallId,
+            @NotNull UUID requestId,
+            @NotEmpty List<@NotNull @Valid RequestedLine> items) {
+    }
+
+    record RequestedLine(
+            @NotNull @Positive Long dishId,
+            @NotNull @Positive Integer quantity,
+            @NotNull @DecimalMin("0.00") @Digits(integer = 8, fraction = 2) BigDecimal expectedPrice) {
+    }
+
+    record Rejection(@NotBlank @Size(max = 240) String reason) {
+    }
+
+    record Voiding(@NotBlank @Size(max = 240) String reason) {
+    }
+}

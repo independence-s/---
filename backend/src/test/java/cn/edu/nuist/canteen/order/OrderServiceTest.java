@@ -1,0 +1,184 @@
+package cn.edu.nuist.canteen.order;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import cn.edu.nuist.canteen.order.Orders.DishQuote;
+import cn.edu.nuist.canteen.order.Orders.RequestedLine;
+import cn.edu.nuist.canteen.order.Orders.Status;
+import cn.edu.nuist.canteen.order.Orders.Submission;
+import cn.edu.nuist.canteen.order.Orders.Summary;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+class OrderServiceTest {
+
+    private OrderMapper mapper;
+    private OrderService service;
+
+    @BeforeEach
+    void setUp() {
+        mapper = mock(OrderMapper.class);
+        service = new OrderService(mapper);
+    }
+
+    private static Summary summary(long id, Status status) {
+        return new Summary(id, 10L, "一号窗口", status, new BigDecimal("20.00"), null, null, null,
+                Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void submitRejectsChangedPrice() {
+        long dinerId = 1L;
+        UUID requestId = UUID.randomUUID();
+        when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
+        when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null);
+        when(mapper.lockStall(10L)).thenReturn(true);
+        when(mapper.lockAvailableDishes(eq(10L), anyList()))
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"))));
+
+        var request = new Submission(10L, requestId,
+                List.of(new RequestedLine(100L, 1, new BigDecimal("12.00"))));
+
+        var error = assertThrows(ResponseStatusException.class, () -> service.submit(dinerId, request));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertTrue(error.getReason().contains("价格"));
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+    }
+
+    @Test
+    void submitCreatesOrderAndSnapshotsLines() {
+        long dinerId = 1L;
+        UUID requestId = UUID.randomUUID();
+        var created = new Summary(7L, 10L, "一号窗口", Status.PENDING, new BigDecimal("27.00"), null, null, null,
+                Instant.parse("2026-01-01T00:00:00Z"));
+        var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2);
+
+        when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
+        when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null, created);
+        when(mapper.lockStall(10L)).thenReturn(true);
+        when(mapper.lockAvailableDishes(eq(10L), anyList()))
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"))));
+        when(mapper.findLines(7L)).thenReturn(List.of(line));
+        when(mapper.findStateEvents(7L)).thenReturn(List.of());
+
+        var request = new Submission(10L, requestId,
+                List.of(new RequestedLine(100L, 2, new BigDecimal("13.50"))));
+
+        var detail = service.submit(dinerId, request);
+
+        assertEquals(Status.PENDING, detail.order().status());
+        assertEquals(new BigDecimal("27.00"), detail.order().total());
+        verify(mapper).insertOrder(dinerId, 10L, requestId.toString(), new BigDecimal("27.00"));
+        verify(mapper).insertLines(7L, List.of(line));
+        verify(mapper).recordState(7L, dinerId, null, Status.PENDING, null);
+    }
+
+    @Test
+    void markReadyAssignsSixDigitPickupCode() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
+        when(mapper.markReady(eq(7L), eq(10L), anyString())).thenReturn(1);
+        var ready = new Summary(7L, 10L, "一号窗口", Status.READY, new BigDecimal("20.00"), null, "123456", null,
+                Instant.parse("2026-01-01T00:00:00Z"));
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(ready);
+
+        var result = service.markReady(7L, 2L, 10L);
+
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(mapper).markReady(eq(7L), eq(10L), code.capture());
+        assertTrue(code.getValue().matches("\\d{6}"));
+        assertEquals(Status.READY, result.status());
+        verify(mapper).recordState(7L, 2L, Status.PREPARING, Status.READY, null);
+    }
+
+    @Test
+    void markReadyRejectsNonPreparingOrder() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PENDING));
+
+        var error = assertThrows(ResponseStatusException.class, () -> service.markReady(7L, 2L, 10L));
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper, never()).markReady(anyLong(), anyLong(), anyString());
+    }
+
+    @Test
+    void markReadyRetriesWhenPickupCodeCollides() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
+        when(mapper.markReady(eq(7L), eq(10L), anyString()))
+                .thenThrow(new DuplicateKeyException("pickup code already in use"))
+                .thenReturn(1);
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.READY));
+
+        var result = service.markReady(7L, 2L, 10L);
+
+        assertEquals(Status.READY, result.status());
+        verify(mapper, times(2)).markReady(eq(7L), eq(10L), anyString());
+    }
+
+    @Test
+    void confirmPickupCompletesReadyOrder() {
+        when(mapper.findPickup(10L, "123456")).thenReturn(summary(7L, Status.READY));
+        when(mapper.complete(7L, 10L)).thenReturn(1);
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.COMPLETED));
+
+        var result = service.confirmPickup(10L, 2L, "123456");
+
+        assertEquals(Status.COMPLETED, result.status());
+        verify(mapper).recordState(7L, 2L, Status.READY, Status.COMPLETED, null);
+    }
+
+    @Test
+    void confirmPickupRejectsUnknownCode() {
+        when(mapper.findPickup(10L, "000000")).thenReturn(null);
+
+        var error = assertThrows(ResponseStatusException.class,
+                () -> service.confirmPickup(10L, 2L, "000000"));
+
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+    }
+
+    @Test
+    void voidOrderRecordsReason() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
+        when(mapper.voidOrder(7L, 10L, "设备故障")).thenReturn(1);
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.VOIDED));
+
+        var result = service.voidOrder(7L, 2L, 10L, "设备故障");
+
+        assertEquals(Status.VOIDED, result.status());
+        verify(mapper).recordState(7L, 2L, Status.PREPARING, Status.VOIDED, "设备故障");
+    }
+
+    @Test
+    void noShowOnlyFromReady() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.READY));
+        when(mapper.markNoShow(7L, 10L)).thenReturn(1);
+        when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.NO_SHOW));
+
+        var result = service.markNoShow(7L, 2L, 10L);
+
+        assertEquals(Status.NO_SHOW, result.status());
+        verify(mapper).recordState(7L, 2L, Status.READY, Status.NO_SHOW, null);
+    }
+}

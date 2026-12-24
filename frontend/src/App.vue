@@ -1,94 +1,64 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { errorMessage } from './api'
+import { refreshSession, signOut, user } from './session'
 
-const message = ref('')
-const checking = ref(false)
+const router = useRouter()
+const notice = ref('')
+const leaving = ref(false)
 
-async function checkConnection() {
-  checking.value = true
-  message.value = '正在检查连接…'
+onMounted(() => {
+  void refreshSession().catch(() => {
+    notice.value = '暂时无法确认登录状态。'
+  })
+})
 
+async function handleLogout() {
+  leaving.value = true
+  notice.value = ''
   try {
-    const response = await fetch('/api/health', {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
-    })
-    const data: { status?: string } = await response.json()
-
-    if (response.ok && data.status === 'UP') {
-      message.value = '后端和数据库连接正常'
-    } else if (data.status === 'DOWN' || data.status === 'OUT_OF_SERVICE') {
-      message.value = '已连接后端，请检查 MySQL 和数据库配置'
-    } else {
-      message.value = '后端健康检查返回异常'
-    }
-  } catch {
-    message.value = '无法完成检查，请确认后端已启动'
+    await signOut()
+    await router.replace({ name: 'catalog' })
+  } catch (error) {
+    notice.value = errorMessage(error, '退出失败，请重试。')
   } finally {
-    checking.value = false
+    leaving.value = false
   }
 }
-
-onMounted(checkConnection)
 </script>
 
 <template>
-  <main class="panel">
-    <h1>信大食堂订餐</h1>
-    <p role="status">{{ message }}</p>
-    <button type="button" :disabled="checking" @click="checkConnection">
-      检查连接
-    </button>
+  <header class="topbar">
+    <div class="topbar-content">
+      <RouterLink to="/" class="brand">信大食堂订餐</RouterLink>
+      <nav class="navigation" aria-label="主导航">
+        <RouterLink to="/" exact-active-class="nav-active">浏览菜单</RouterLink>
+        <RouterLink v-if="user?.role === 'STAFF'" to="/staff" exact-active-class="nav-active">
+          窗口管理
+        </RouterLink>
+        <RouterLink v-if="user?.role === 'STAFF'" to="/staff/orders" exact-active-class="nav-active">
+          窗口订单
+        </RouterLink>
+        <RouterLink v-if="user?.role === 'STAFF'" to="/staff/pickup" exact-active-class="nav-active">
+          取餐核验
+        </RouterLink>
+        <RouterLink v-if="user?.role === 'DINER'" to="/orders" exact-active-class="nav-active">
+          我的订单
+        </RouterLink>
+      </nav>
+      <div class="header-user">
+        <template v-if="user">
+          <span class="account-name">{{ user.username }}</span>
+          <button class="header-button" type="button" :disabled="leaving" @click="handleLogout">退出</button>
+        </template>
+        <RouterLink v-else class="header-button" to="/login">登录</RouterLink>
+      </div>
+    </div>
+  </header>
+
+  <main class="content">
+    <p v-if="notice" role="alert" class="alert">{{ notice }}</p>
+    <RouterView />
   </main>
 </template>
-
-<style>
-:root {
-  font-family: system-ui, "Microsoft YaHei", sans-serif;
-  color: #19241c;
-  background: #f4f7f1;
-}
-
-body {
-  margin: 0;
-}
-
-.panel {
-  box-sizing: border-box;
-  max-width: 32rem;
-  margin: clamp(2rem, 14vh, 9rem) auto 0;
-  padding: 0 1.5rem;
-}
-
-h1 {
-  margin: 0 0 1.25rem;
-  font-size: clamp(1.8rem, 6vw, 2.6rem);
-  line-height: 1.2;
-}
-
-p {
-  min-height: 1.5em;
-  line-height: 1.5;
-}
-
-button {
-  min-height: 2.75rem;
-  border: 0;
-  border-radius: 0.45rem;
-  padding: 0 1rem;
-  background: #28543e;
-  color: #fff;
-  font: inherit;
-  cursor: pointer;
-}
-
-button:focus-visible {
-  outline: 2px solid #28543e;
-  outline-offset: 4px;
-}
-
-button:disabled {
-  opacity: 0.7;
-  cursor: wait;
-}
-</style>
