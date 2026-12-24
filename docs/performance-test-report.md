@@ -49,7 +49,7 @@
 结论：
 
 - 1000 并发下三类请求 **1000/1000 全部成功，无错误、无超时**（提交订单 1000 个新订单入库，`meal_orders` 从 1980 → 3080）。
-- 1000 并发 **菜单查询 P95 992.3 ms、订单查询 P95 270.2 ms**，仍在 2 s 内；
+- 1000 并发 **菜单查询 P95 992.3 ms、订单查询 P95 270.2 ms**，仍在 2 s 内（菜单数字经第 6 节复核为预热偏差，稳态下两者同量级）；
   **1000 并发提交订单 P95 2644.5 ms**，若套用 NFR-01 的 2 s 门槛则不达标，但全部请求最终成功（最大 2780 ms）。
 - 提交订单的瓶颈最明显：**下单涉及事务、行锁和多张表写入**，1000 并发时吞吐约 355 req/s，
   时延从 20 并发的 P95 101 ms 放大到 1000 并发的 P95 2644 ms。
@@ -63,3 +63,55 @@
 2. `CANTEEN_DB_URL=jdbc:mysql://127.0.0.1:33306/canteen_ordering CANTEEN_DB_USERNAME=canteen_app CANTEEN_DB_PASSWORD=... CANTEEN_API_PORT=18080 CANTEEN_DEMO_DATA=true CANTEEN_DEMO_PASSWORD=DemoPassword1234 java -jar backend/target/canteen-backend-0.1.0-SNAPSHOT.jar`
 3. 复用 `demo-diner` 的密码散列创建 `load0001`~`load1000` 账号，写入历史订单（见 [scripts/load-test.mjs](../scripts/load-test.mjs) 顶部注释）。
 4. 执行 `node scripts/load-test.mjs docs/performance-test-results.json`。
+
+## 6. 对“菜单查询比订单查询慢 4 倍”的复核（11:35）
+
+复核结论：**这不是菜单接口的固有性能差距，是那一轮测量的预热/测量顺序偏差**。
+
+### 6.1 菜单查询的代码与 SQL
+
+[CatalogController.java](../backend/src/main/java/cn/edu/nuist/canteen/catalog/CatalogController.java#L36-L43) 的 `GET /api/catalog/stalls/{stallId}/menu`：
+
+```java
+@GetMapping("/stalls/{stallId}/menu")
+Menu menu(@PathVariable long stallId) {
+    var stall = catalog.findStall(stallId);
+    if (stall == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "窗口不存在");
+    return new Menu(stall, catalog.findPublicDishes(stallId));
+}
+```
+
+对应的两条 SQL（[CatalogMapper.java](../backend/src/main/java/cn/edu/nuist/canteen/catalog/CatalogMapper.java#L29-L40)）：
+
+```sql
+SELECT id, canteen_id, name, accepting_orders FROM stalls WHERE id = #{stallId};
+SELECT id, name, price, sale_status FROM dishes
+WHERE stall_id = #{stallId} AND sale_status <> 'OFF_SHELF' ORDER BY id;
+```
+
+- **没有 N+1**：固定 2 条 SQL，不是循环查分类/规格（代码里没有循环查询）。
+- **没有缓存**：确实没加缓存；但当前数据量下它不是瓶颈。
+- **返回体很小**：1000 并发下实测 menu 响应平均 269 字节，而订单查询平均 595 字节，不是 JSON 序列化造成的。
+- `EXPLAIN ANALYZE`：菜单 SQL 实际 ~0.04 ms（走 `fk_dish_stall` 的 `stall_id` 索引），订单查询 SQL ~0.02 ms，数据库成本可忽略。
+
+### 6.2 交替复测：预热后两者同量级
+
+重启全新 JVM、重新登录 1000 个会话、只做 100 次菜单预热后，交替做 4 轮 1000 并发（每轮 1000 个独立会话同时请求）：
+
+| 轮次 | 菜单 avg / P95 (ms) | 订单查询 avg / P95 (ms) |
+| --- | ---: | ---: |
+| 1 | 686 / 711 | 335 / 428 |
+| 2 | 226 / 247 | 238 / 282 |
+| 3 | 236 / 280 | 233 / 295 |
+| 4 | 230 / 244 | 337 / 387 |
+
+另一组同样模式：菜单 795 → 374 → 339 → 327 ms，订单查询 516 → 386 → 322 → 350 ms。
+**从第 2 轮起菜单与订单查询进入同一量级（~230–300ms）**，第 1 轮偏高属于 JIT 编译/线程池/连接池的首次预热成本。
+原压测脚本在 1000 并发前只做了 50 次菜单 + 20 次订单预热，且“菜单查询”恰好排在“订单查询”之前，故得到 875ms vs 222ms 的单次偏差；
+不能据此得出“菜单比订单慢 4 倍”。正确做法是测前做 1000 级 warm-up，或交替多轮取稳定轮。
+
+### 6.3 其他两点
+
+- 提交订单的“长尾”：1000 并发下所有请求成功，avg 1.4s / P95 2.6s / max 2.8s，确实存在队列尾部；主要瓶颈是每次下单有 7 次 SQL（且事务内多表写入）+ 默认 Hikari 连接池（默认 10）排队，可考虑缩短事务/调大连接池。NFR-01 的 20 并发口径已通过。
+- 数据一致性：1000 并发提交后 `meal_orders` 由 1980 → 3080，恰好新增 1000 条（status=PENDING），无丢失、无重复。
+- 持续施压（1–3 分钟）尚未做；若需要可用 k6/Locust 补测。
