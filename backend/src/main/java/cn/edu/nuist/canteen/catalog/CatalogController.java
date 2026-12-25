@@ -51,6 +51,6 @@ class CatalogController {
         if (stall == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
         }
-        return new Menu(stall, catalog.findPublicDishes(stallId));
+        return new Menu(stall, catalog.findPublicDishes(stallId, BusinessDay.today()));
     }
 }

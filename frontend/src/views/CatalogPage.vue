@@ -338,7 +338,7 @@ onUnmounted(() => activeRequest?.abort())
                 </div>
               </article>
             </div>
-            <el-empty v-else :description="keyword.trim() ? '没有找到相关菜品' : '这家店还没有上架菜品'" />
+            <el-empty v-else :description="keyword.trim() ? '没有找到相关菜品' : '这家店今日暂无供应菜品'" />
           </template>
           <el-empty v-else :description="activeCanteen ? '本楼层暂无商家' : '暂无食堂'" />
         </section>

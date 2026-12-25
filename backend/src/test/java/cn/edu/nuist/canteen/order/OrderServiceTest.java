@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.DishQuote;
 import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
@@ -56,8 +57,8 @@ class OrderServiceTest {
         when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(false)))
-                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), null)));
+        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(BusinessDay.today()), eq(false)))
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), null, 40L)));
 
         var request = new Submission(10L, requestId,
                 List.of(new RequestedLine(100L, 1, new BigDecimal("12.00"))));
@@ -74,14 +75,14 @@ class OrderServiceTest {
         UUID requestId = UUID.randomUUID();
         var created = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.PENDING, new BigDecimal("27.00"), null, null, null,
                 Instant.parse("2026-01-01T00:00:00Z"), PaymentMethod.ON_SITE);
-        var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2);
+        var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2, 40L);
 
         when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null, created);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.hasLimitedStock(10L, List.of(100L))).thenReturn(true);
-        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(true)))
-                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), 2)));
+        when(mapper.hasLimitedStock(10L, List.of(100L), BusinessDay.today())).thenReturn(true);
+        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(BusinessDay.today()), eq(true)))
+                .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), 2, 40L)));
         when(mapper.findLines(7L)).thenReturn(List.of(line));
         when(mapper.findStateEvents(7L)).thenReturn(List.of());
 
@@ -102,9 +103,9 @@ class OrderServiceTest {
     void rejectsOrderExceedingStockBeforeCreatingIt() {
         when(mapper.lockDiner(1L)).thenReturn(1L);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.hasLimitedStock(10L, List.of(100L))).thenReturn(true);
-        when(mapper.lockAvailableDishes(10L, List.of(100L), true))
-                .thenReturn(List.of(new DishQuote(100L, "米饭", BigDecimal.ONE, 1)));
+        when(mapper.hasLimitedStock(10L, List.of(100L), BusinessDay.today())).thenReturn(true);
+        when(mapper.lockAvailableDishes(10L, List.of(100L), BusinessDay.today(), true))
+                .thenReturn(List.of(new DishQuote(100L, "米饭", BigDecimal.ONE, 1, 40L)));
         var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 2, BigDecimal.ONE)));
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
@@ -112,10 +113,10 @@ class OrderServiceTest {
     }
 
     @Test
-    void sharedReadRejectsDishThatBecameLimited() {
+    void rejectsDishMissingFromTodaysMenu() {
         when(mapper.lockDiner(1L)).thenReturn(1L);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.lockAvailableDishes(10L, List.of(100L), false)).thenReturn(List.of());
+        when(mapper.lockAvailableDishes(10L, List.of(100L), BusinessDay.today(), false)).thenReturn(List.of());
         var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 1, BigDecimal.ONE)));
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
@@ -128,7 +129,7 @@ class OrderServiceTest {
         var requestId = UUID.randomUUID();
         when(mapper.lockDiner(1L)).thenReturn(1L);
         when(mapper.findByRequest(1L, requestId.toString())).thenReturn(summary(7L, Status.PENDING));
-        when(mapper.findLines(7L)).thenReturn(List.of(new Orders.Line(100L, "米饭", BigDecimal.ONE, 1)));
+        when(mapper.findLines(7L)).thenReturn(List.of(new Orders.Line(100L, "米饭", BigDecimal.ONE, 1, null)));
 
         var request = new Submission(10L, requestId, List.of(new RequestedLine(100L, 1, BigDecimal.ONE)),
                 PaymentMethod.SIMULATED);

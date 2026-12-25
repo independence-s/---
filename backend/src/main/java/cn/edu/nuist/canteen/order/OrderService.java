@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
+import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.Detail;
 import cn.edu.nuist.canteen.order.Orders.Line;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
@@ -53,9 +54,9 @@ class OrderService {
         if (!acceptingOrders) {
             throw conflict("商家已暂停接单");
         }
-        // The initial read only chooses a lock mode. The shared read rechecks that stock is still unlimited.
-        boolean limited = orders.hasLimitedStock(request.stallId(), dishIds);
-        var quotes = orders.lockAvailableDishes(request.stallId(), dishIds, limited);
+        var bizDate = BusinessDay.today();
+        boolean limited = orders.hasLimitedStock(request.stallId(), dishIds, bizDate);
+        var quotes = orders.lockAvailableDishes(request.stallId(), dishIds, bizDate, limited);
         if (quotes.size() != items.size()) {
             throw conflict("菜品库存或销售状态已变化，请重新查看菜单");
         }
@@ -70,7 +71,7 @@ class OrderService {
             if (quote.unitPrice().compareTo(item.expectedPrice()) != 0) {
                 throw conflict("菜品价格已变化，请核对最新价格后重新提交");
             }
-            lines.add(new Line(quote.dishId(), quote.dishName(), quote.unitPrice(), item.quantity()));
+            lines.add(new Line(quote.dishId(), quote.dishName(), quote.unitPrice(), item.quantity(), quote.dailyStockId()));
         }
 
         BigDecimal total = lines.stream().map(Line::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -153,7 +154,7 @@ class OrderService {
         if (changed == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
-        orders.releaseStock(orderId);
+        releaseStock(orderId);
         orders.recordState(orderId, actorId, Status.READY, Status.NO_SHOW, null);
         return orders.findStallOrder(orderId, stallId);
     }
@@ -171,7 +172,7 @@ class OrderService {
         if (changed == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
-        orders.releaseStock(orderId);
+        releaseStock(orderId);
         orders.recordState(orderId, actorId, current.status(), Status.VOIDED, reason);
         return orders.findStallOrder(orderId, stallId);
     }
@@ -216,7 +217,7 @@ class OrderService {
             throw conflict("订单状态已变化，请刷新后查看");
         }
         if (order.status() == Status.CANCELLED || order.status() == Status.REJECTED) {
-            orders.releaseStock(order.id());
+            releaseStock(order.id());
         }
         orders.recordState(order.id(), actorId, previous, order.status(), order.reason());
         return order;
@@ -237,6 +238,11 @@ class OrderService {
             }
         }
         return detail(existing);
+    }
+
+    private void releaseStock(long orderId) {
+        orders.releaseStock(orderId);
+        orders.releaseLegacyStock(orderId);
     }
 
     private static String randomPickupCode() {

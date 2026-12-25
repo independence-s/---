@@ -41,13 +41,13 @@ final class Orders {
     record Detail(Summary order, List<Line> items, List<StateEvent> events) {
     }
 
-    record Line(long dishId, String dishName, BigDecimal unitPrice, int quantity) {
+    record Line(long dishId, String dishName, BigDecimal unitPrice, int quantity, Long dailyStockId) {
         BigDecimal subtotal() {
             return unitPrice.multiply(BigDecimal.valueOf(quantity));
         }
     }
 
-    record DishQuote(long dishId, String dishName, BigDecimal unitPrice, Integer stock) {
+    record DishQuote(long dishId, String dishName, BigDecimal unitPrice, Integer stock, long dailyStockId) {
     }
 
     record Submission(

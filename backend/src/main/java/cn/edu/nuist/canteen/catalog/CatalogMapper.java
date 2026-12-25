@@ -1,6 +1,7 @@
 package cn.edu.nuist.canteen.catalog;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import cn.edu.nuist.canteen.catalog.Catalog.Canteen;
@@ -34,21 +35,24 @@ interface CatalogMapper {
     Stall findStall(long stallId);
 
     @Select("""
-            SELECT id, name, price, IF(stock = 0, 'SOLD_OUT', sale_status) AS sale_status, photo_id, stock
-            FROM dishes WHERE stall_id = #{stallId} AND sale_status <> 'OFF_SHELF'
-            ORDER BY id
+            SELECT d.id, d.name, s.sale_price AS price,
+                   IF(s.remaining_stock = 0, 'SOLD_OUT', d.sale_status) AS sale_status,
+                   d.photo_id, s.remaining_stock AS stock
+            FROM dishes d JOIN daily_menu_stock s ON s.dish_id = d.id AND s.biz_date = #{bizDate}
+            WHERE d.stall_id = #{stallId} AND d.sale_status <> 'OFF_SHELF'
+            ORDER BY d.id
             """)
-    List<Dish> findPublicDishes(long stallId);
+    List<Dish> findPublicDishes(long stallId, LocalDate bizDate);
 
     @Select("""
-            SELECT id, name, price, sale_status, photo_id, stock
+            SELECT id, name, price, sale_status, photo_id, default_stock AS stock
             FROM dishes WHERE stall_id = #{stallId}
             ORDER BY id
             """)
     List<Dish> findAllDishes(long stallId);
 
     @Select("""
-            SELECT id, name, price, sale_status, photo_id, stock
+            SELECT id, name, price, sale_status, photo_id, default_stock AS stock
             FROM dishes WHERE stall_id = #{stallId} AND id = #{dishId}
             """)
     Dish findDish(long stallId, long dishId);
@@ -63,7 +67,7 @@ interface CatalogMapper {
     void setAcceptingOrders(long stallId, boolean acceptingOrders);
 
     @Insert("""
-            INSERT INTO dishes (stall_id, name, price, sale_status, stock, photo_id, photo)
+            INSERT INTO dishes (stall_id, name, price, sale_status, default_stock, photo_id, photo)
             VALUES (#{stallId}, #{name}, #{price}, #{saleStatus}, #{stock}, #{image.photoId}, #{image.photo})
             """)
     void insertDish(long stallId, String name, BigDecimal price, SaleStatus saleStatus, Integer stock, DishPhoto image);
@@ -75,14 +79,14 @@ interface CatalogMapper {
             <script>
             UPDATE dishes SET name = #{input.name}, price = #{input.price}, sale_status = #{input.saleStatus}
             <if test="input.stock != null or input.unlimited">
-                , stock = #{input.stock}
+                , default_stock = #{input.stock}
             </if>
             <if test="image != null or input.removePhoto">
                 , photo_id = #{image.photoId}, photo = #{image.photo}
             </if>
             WHERE stall_id = #{stallId} AND id = #{dishId}
             <if test="input.stock != null or input.unlimited">
-                AND stock &lt;=&gt; #{input.previousStock}
+                AND default_stock &lt;=&gt; #{input.previousStock}
             </if>
             </script>
             """)

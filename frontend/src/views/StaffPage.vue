@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api, ApiError, errorMessage, json } from '../api'
+import DailyPrepPanel from '../components/DailyPrepPanel.vue'
 import { useWaitingDiners } from '../useWaitingDiners'
 import { dishEmoji, dishPhoto, dishTone, formatPrice, saleLabel, type Dish, type Menu, type SaleStatus, type Stall } from '../catalog'
 
 const menu = ref<Menu | null>(null)
+const catalogRevision = ref(0)
 const waitingLabel = useWaitingDiners(() => menu.value ? [menu.value.stall] : [])
 const errorText = ref('')
 const successText = ref('')
@@ -50,10 +52,6 @@ function choosePhoto() {
   removing.value = false
 }
 
-function displayStatus(dish: Dish): SaleStatus {
-  return dish.stock === 0 && dish.saleStatus === 'AVAILABLE' ? 'SOLD_OUT' : dish.saleStatus
-}
-
 async function toggleShelf(dish: Dish) {
   const saleStatus = dish.saleStatus === 'OFF_SHELF' ? 'AVAILABLE' : 'OFF_SHELF'
   saving.value = true
@@ -61,9 +59,10 @@ async function toggleShelf(dish: Dish) {
   try {
     const updated = await api<Dish>(`/staff/dishes/${dish.id}`, json('PATCH', { saleStatus }))
     Object.assign(dish, updated)
+    catalogRevision.value++
     if (editing.value === dish.id) status.value = updated.saleStatus
     successText.value = saleStatus === 'OFF_SHELF' ? `${dish.name} 已下架。`
-      : `${dish.name} 已上架。${dish.stock === 0 ? '当前库存为 0，补货后可售。' : ''}`
+      : `${dish.name} 已上架，请在每日备菜中核对今日库存。`
   } catch (error) {
     errorText.value = errorMessage(error, '更新销售状态失败。')
   } finally {
@@ -128,7 +127,7 @@ async function saveDish() {
     return
   }
   if (stock.value.trim() && !/^\d{1,6}$/.test(stock.value.trim())) {
-    formError.value = '剩余份数请填 0 到 999999 之间的整数，或留空表示不限量。'
+    formError.value = '默认备菜量请填 0 到 999999 之间的整数，或留空表示不限量。'
     return
   }
   saving.value = true
@@ -151,6 +150,7 @@ async function saveDish() {
       options = { method, body: form }
     }
     await api(path, options)
+    catalogRevision.value++
     successText.value = creating ? '菜品已新增。' : '菜品已更新。'
     editDish(null)
     await loadMenu()
@@ -172,7 +172,6 @@ onUnmounted(clearSelection)
     <div>
       <p class="eyebrow">STAFF DESK · 商家工作台</p>
       <h1>店铺管理</h1>
-      <p class="subheading">管理菜品图片、剩余份数和上架状态。</p>
     </div>
   </section>
 
@@ -200,11 +199,13 @@ onUnmounted(clearSelection)
       </div>
     </section>
 
+    <DailyPrepPanel :catalog-revision="catalogRevision" />
+
     <div class="staff-layout">
       <section class="panel">
         <div class="panel-heading">
-          <h2>本店菜品</h2>
-          <el-button size="small" round :disabled="saving || loading" @click="loadMenu">刷新库存</el-button>
+          <h2>菜品档案</h2>
+          <el-button size="small" round :disabled="saving || loading" @click="loadMenu">刷新菜品</el-button>
         </div>
 
         <ul v-if="menu.dishes.length" class="staff-dish-list">
@@ -215,9 +216,9 @@ onUnmounted(clearSelection)
             </span>
             <div class="staff-dish__body">
               <strong>{{ dish.name }}</strong>
-              <small class="muted">{{ dish.stock == null ? '不限量' : `剩 ${dish.stock} 份` }}</small>
+              <small class="muted">{{ dish.stock == null ? '默认不限量' : `默认备 ${dish.stock} 份` }}</small>
             </div>
-            <el-tag size="small" round :type="saleTagType(displayStatus(dish))">{{ saleLabel[displayStatus(dish)] }}</el-tag>
+            <el-tag size="small" round :type="saleTagType(dish.saleStatus)">{{ saleLabel[dish.saleStatus] }}</el-tag>
             <span class="staff-dish__price">{{ formatPrice(dish.price) }}</span>
             <el-button size="small" round :disabled="saving || loading" @click="toggleShelf(dish)">
               {{ dish.saleStatus === 'OFF_SHELF' ? '上架' : '下架' }}
@@ -235,7 +236,7 @@ onUnmounted(clearSelection)
       <section ref="editor" class="panel editor" aria-labelledby="dish-editor-title">
         <p class="eyebrow">EDITOR</p>
         <h2 id="dish-editor-title">{{ editing === null ? '新增菜品' : '编辑菜品' }}</h2>
-        <p class="subheading">修改后立即对师生生效，历史订单仍保留原价格快照。</p>
+        <p class="subheading">修改模板价格后，已确认的当日售价保持原值。</p>
         <form class="form" @submit.prevent="saveDish">
           <div class="field">
             <span>菜品图片</span>
@@ -261,8 +262,8 @@ onUnmounted(clearSelection)
             <el-input v-model="price" inputmode="decimal" placeholder="0.00" :disabled="saving" />
           </label>
           <label class="field">
-            <span>剩余份数</span>
-            <el-input v-model="stock" inputmode="numeric" placeholder="留空不限量，填 0 表示售罄" :disabled="saving" />
+            <span>默认备菜量</span>
+            <el-input v-model="stock" inputmode="numeric" placeholder="留空不限量，填 0 表示备 0 份" :disabled="saving" />
           </label>
           <label class="field">
             <span>销售状态</span>
@@ -270,7 +271,6 @@ onUnmounted(clearSelection)
               <el-option v-for="(label, value) in saleLabel" :key="value" :label="label" :value="value" />
             </el-select>
           </label>
-          <small v-if="status === 'AVAILABLE' && stock.trim() && Number(stock) === 0" class="muted">库存为 0，菜单中将显示售罄。</small>
           <p v-if="formError" class="alert" role="alert">{{ formError }}</p>
           <el-button type="primary" round :loading="saving" :disabled="changingStall || loading" native-type="submit">
             {{ saving ? '保存中…' : '保存菜品' }}

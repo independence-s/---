@@ -1,6 +1,7 @@
 package cn.edu.nuist.canteen.order;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import cn.edu.nuist.canteen.order.Orders.DishQuote;
@@ -33,38 +34,47 @@ interface OrderMapper {
     Boolean lockStall(long stallId);
 
     String REQUESTED_DISHES = """
-            FROM dishes WHERE stall_id = #{stallId} AND id IN
+            FROM dishes d JOIN daily_menu_stock s ON s.dish_id = d.id AND s.biz_date = #{bizDate}
+            WHERE d.stall_id = #{stallId} AND d.id IN
             <foreach collection="dishIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
             """;
 
-    @Select("<script>SELECT EXISTS (SELECT 1 " + REQUESTED_DISHES + " AND stock IS NOT NULL)</script>")
-    boolean hasLimitedStock(long stallId, List<Long> dishIds);
+    @Select("<script>SELECT EXISTS (SELECT 1 " + REQUESTED_DISHES + " AND s.remaining_stock IS NOT NULL)</script>")
+    boolean hasLimitedStock(long stallId, List<Long> dishIds, LocalDate bizDate);
 
-    @Select("<script>SELECT id AS dish_id, name AS dish_name, price AS unit_price, stock " + REQUESTED_DISHES + """
-            AND sale_status = 'AVAILABLE'
+    @Select("<script>SELECT d.id AS dish_id, d.name AS dish_name, s.sale_price AS unit_price,"
+            + " s.remaining_stock AS stock, s.id AS daily_stock_id " + REQUESTED_DISHES + """
+            AND d.sale_status = 'AVAILABLE'
             <choose>
-                <when test="limited">ORDER BY id FOR UPDATE</when>
-                <otherwise>AND stock IS NULL ORDER BY id FOR SHARE</otherwise>
+                <when test="limited">ORDER BY d.id FOR UPDATE OF s FOR SHARE OF d</when>
+                <otherwise>AND s.remaining_stock IS NULL ORDER BY d.id FOR SHARE</otherwise>
             </choose>
             </script>
             """)
-    List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds, boolean limited);
+    List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds, LocalDate bizDate, boolean limited);
 
     @Update("""
-            UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
-            SET d.stock = d.stock - i.quantity, i.stock_reserved = TRUE
-            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL
+            UPDATE order_items i JOIN daily_menu_stock s ON s.id = i.daily_stock_id
+            SET s.remaining_stock = s.remaining_stock - i.quantity, i.stock_reserved = TRUE
+            WHERE i.order_id = #{orderId} AND s.remaining_stock IS NOT NULL
             """)
     void reserveStock(long orderId);
 
     @Update("""
-            UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
-            SET d.stock = d.stock + i.quantity, i.stock_reserved = FALSE
+            UPDATE order_items i JOIN daily_menu_stock s ON s.id = i.daily_stock_id
+            SET s.remaining_stock = s.remaining_stock + i.quantity, i.stock_reserved = FALSE
             WHERE i.order_id = #{orderId} AND i.stock_reserved = TRUE
             """)
     void releaseStock(long orderId);
+
+    @Update("""
+            UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
+            SET d.stock = d.stock + i.quantity, i.stock_reserved = FALSE
+            WHERE i.order_id = #{orderId} AND i.daily_stock_id IS NULL AND i.stock_reserved = TRUE
+            """)
+    void releaseLegacyStock(long orderId);
 
     @Select(SUMMARY + "WHERE o.diner_id = #{dinerId} AND o.request_id = #{requestId}")
     Summary findByRequest(long dinerId, String requestId);
@@ -97,7 +107,7 @@ interface OrderMapper {
     List<StateEvent> findStateEvents(long orderId);
 
     @Select("""
-            SELECT dish_id, dish_name, unit_price, quantity
+            SELECT dish_id, dish_name, unit_price, quantity, daily_stock_id
             FROM order_items WHERE order_id = #{orderId}
             ORDER BY dish_id
             """)
@@ -111,9 +121,9 @@ interface OrderMapper {
 
     @Insert("""
             <script>
-            INSERT INTO order_items (order_id, dish_id, dish_name, unit_price, quantity) VALUES
+            INSERT INTO order_items (order_id, dish_id, dish_name, unit_price, quantity, daily_stock_id) VALUES
             <foreach collection="items" item="line" separator=",">
-                (#{orderId}, #{line.dishId}, #{line.dishName}, #{line.unitPrice}, #{line.quantity})
+                (#{orderId}, #{line.dishId}, #{line.dishName}, #{line.unitPrice}, #{line.quantity}, #{line.dailyStockId})
             </foreach>
             </script>
             """)

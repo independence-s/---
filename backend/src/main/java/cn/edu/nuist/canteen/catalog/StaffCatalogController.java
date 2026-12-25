@@ -84,7 +84,7 @@ class StaffCatalogController {
         var dish = requireDish(stallId, dishId);
         if (changed == 0 && (input.stock() != null || input.unlimited())
                 && !java.util.Objects.equals(input.previousStock(), dish.stock())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "剩余份数已变化，请重新编辑并核对库存");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "默认备菜量已变化，请重新编辑");
         }
         return dish;
     }
