@@ -53,9 +53,11 @@ class OrderService {
         if (!acceptingOrders) {
             throw conflict("商家已暂停接单");
         }
-        var quotes = orders.lockAvailableDishes(request.stallId(), dishIds);
+        // The initial read only chooses a lock mode. The shared read rechecks that stock is still unlimited.
+        boolean limited = orders.hasLimitedStock(request.stallId(), dishIds);
+        var quotes = orders.lockAvailableDishes(request.stallId(), dishIds, limited);
         if (quotes.size() != items.size()) {
-            throw conflict("部分菜品已售罄、下架或不属于当前商家，请重新查看菜单");
+            throw conflict("菜品库存或销售状态已变化，请重新查看菜单");
         }
 
         List<Line> lines = new ArrayList<>(items.size());
@@ -75,9 +77,9 @@ class OrderService {
         orders.insertOrder(dinerId, request.stallId(), requestId, total);
         var created = orders.findByRequest(dinerId, requestId);
         orders.insertLines(created.id(), lines);
-        int stockLines = (int) quotes.stream().filter(quote -> quote.stock() != null).count();
-        if (stockLines > 0 && orders.reserveStock(created.id()) != stockLines) {
-            throw conflict("库存已变化，请重新下单");
+        // Stock was checked under FOR UPDATE. MySQL counts both tables in this joined update.
+        if (limited) {
+            orders.reserveStock(created.id());
         }
         orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
         return detail(created);

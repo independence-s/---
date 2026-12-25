@@ -102,6 +102,19 @@ npm.cmd run dev
 
 后端构建在根目录执行 `.\mvnw.cmd verify`，前端构建在 `frontend` 执行 `npm.cmd run build`。
 
+### MySQL 库存并发测试
+
+在 MySQL 8 上创建独立的 `canteen_stock_test` 测试库，并给测试账号授予该库的读写和迁移权限。在项目根目录运行以下命令，替换为测试库的连接信息。
+
+```powershell
+$env:CANTEEN_TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3306/canteen_stock_test'
+$env:CANTEEN_TEST_DB_USERNAME = 'canteen_test'
+$env:CANTEEN_TEST_DB_PASSWORD = '你的测试库密码'
+.\mvnw.cmd -pl backend "-Dtest=OrderStockMySqlIT" test
+```
+
+测试启动真实后端，由 Flyway 迁移表结构，并在测试库中写入一组独立的测试数据。两个顾客的下单事务同时争抢最后一份菜，预期一笔成功、一笔返回 409，库中仅有一份已预留的订单明细，剩余库存为 0。[GitHub Actions](.github/workflows/mysql-integration.yml) 在 push 和 pull request 时使用临时 MySQL 实例运行此用例。
+
 ## 性能测试
 
 2026-12-24 在单机演示实例上完成 NFR-01 基准与 1000 并发压测（V9 数据模型下复测），详见 [性能测试报告](docs/performance-test-report.md)，

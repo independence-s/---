@@ -55,7 +55,7 @@ class OrderServiceTest {
         when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.lockAvailableDishes(eq(10L), anyList()))
+        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(false)))
                 .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), null)));
 
         var request = new Submission(10L, requestId,
@@ -78,11 +78,11 @@ class OrderServiceTest {
         when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
         when(mapper.findByRequest(dinerId, requestId.toString())).thenReturn(null, created);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.lockAvailableDishes(eq(10L), anyList()))
+        when(mapper.hasLimitedStock(10L, List.of(100L))).thenReturn(true);
+        when(mapper.lockAvailableDishes(eq(10L), anyList(), eq(true)))
                 .thenReturn(List.of(new DishQuote(100L, "鸡腿饭", new BigDecimal("13.50"), 2)));
         when(mapper.findLines(7L)).thenReturn(List.of(line));
         when(mapper.findStateEvents(7L)).thenReturn(List.of());
-        when(mapper.reserveStock(7L)).thenReturn(1);
 
         var request = new Submission(10L, requestId,
                 List.of(new RequestedLine(100L, 2, new BigDecimal("13.50"))));
@@ -101,11 +101,24 @@ class OrderServiceTest {
     void rejectsOrderExceedingStockBeforeCreatingIt() {
         when(mapper.lockDiner(1L)).thenReturn(1L);
         when(mapper.lockStall(10L)).thenReturn(true);
-        when(mapper.lockAvailableDishes(10L, List.of(100L)))
+        when(mapper.hasLimitedStock(10L, List.of(100L))).thenReturn(true);
+        when(mapper.lockAvailableDishes(10L, List.of(100L), true))
                 .thenReturn(List.of(new DishQuote(100L, "米饭", BigDecimal.ONE, 1)));
         var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 2, BigDecimal.ONE)));
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+    }
+
+    @Test
+    void sharedReadRejectsDishThatBecameLimited() {
+        when(mapper.lockDiner(1L)).thenReturn(1L);
+        when(mapper.lockStall(10L)).thenReturn(true);
+        when(mapper.lockAvailableDishes(10L, List.of(100L), false)).thenReturn(List.of());
+        var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 1, BigDecimal.ONE)));
+        var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper, never()).reserveStock(anyLong());
         verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
     }
 

@@ -1,0 +1,40 @@
+name: MySQL integration test
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  order-stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: stock-test-root
+          MYSQL_DATABASE: canteen_stock_test
+          MYSQL_USER: canteen_test
+          MYSQL_PASSWORD: stock-test-password
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify concurrent orders for the last portion
+        env:
+          CANTEEN_TEST_DB_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports[3306] }}/canteen_stock_test
+          CANTEEN_TEST_DB_USERNAME: canteen_test
+          CANTEEN_TEST_DB_PASSWORD: stock-test-password
+        run: bash ./mvnw --batch-mode -pl backend -Dtest=OrderStockMySqlIT test

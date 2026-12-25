@@ -31,25 +31,32 @@ interface OrderMapper {
     @Select("SELECT accepting_orders FROM stalls WHERE id = #{stallId} FOR SHARE")
     Boolean lockStall(long stallId);
 
-    @Select("""
-            <script>
-            SELECT id AS dish_id, name AS dish_name, price AS unit_price, stock
-            FROM dishes
-            WHERE stall_id = #{stallId} AND sale_status = 'AVAILABLE' AND id IN
+    String REQUESTED_DISHES = """
+            FROM dishes WHERE stall_id = #{stallId} AND id IN
             <foreach collection="dishIds" item="id" open="(" separator="," close=")">
                 #{id}
             </foreach>
-            ORDER BY id FOR SHARE
+            """;
+
+    @Select("<script>SELECT EXISTS (SELECT 1 " + REQUESTED_DISHES + " AND stock IS NOT NULL)</script>")
+    boolean hasLimitedStock(long stallId, List<Long> dishIds);
+
+    @Select("<script>SELECT id AS dish_id, name AS dish_name, price AS unit_price, stock " + REQUESTED_DISHES + """
+            AND sale_status = 'AVAILABLE'
+            <choose>
+                <when test="limited">ORDER BY id FOR UPDATE</when>
+                <otherwise>AND stock IS NULL ORDER BY id FOR SHARE</otherwise>
+            </choose>
             </script>
             """)
-    List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds);
+    List<DishQuote> lockAvailableDishes(long stallId, List<Long> dishIds, boolean limited);
 
     @Update("""
             UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
             SET d.stock = d.stock - i.quantity, i.stock_reserved = TRUE
-            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL AND d.stock >= i.quantity
+            WHERE i.order_id = #{orderId} AND d.stock IS NOT NULL
             """)
-    int reserveStock(long orderId);
+    void reserveStock(long orderId);
 
     @Update("""
             UPDATE dishes d JOIN order_items i ON i.dish_id = d.id
