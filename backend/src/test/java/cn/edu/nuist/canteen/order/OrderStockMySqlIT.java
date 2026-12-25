@@ -1,5 +1,7 @@
 package cn.edu.nuist.canteen.order;
 
+import static cn.edu.nuist.canteen.MySqlTestSupport.insert;
+import static cn.edu.nuist.canteen.MySqlTestSupport.startApplication;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -20,7 +22,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 
-import cn.edu.nuist.canteen.CanteenApplication;
 import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
@@ -36,13 +37,11 @@ import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -247,29 +246,6 @@ class OrderStockMySqlIT {
         return insert(jdbc, """
                 INSERT INTO accounts (username, password_hash, role) VALUES (?, 'unused', 'DINER')
                 """, "stock-it-" + UUID.randomUUID());
-    }
-
-    private static ConfigurableApplicationContext startApplication() {
-        return new SpringApplicationBuilder(CanteenApplication.class).run(
-                "--server.port=0",
-                "--spring.datasource.url=" + requiredEnv("CANTEEN_TEST_DB_URL"),
-                "--spring.datasource.username=" + requiredEnv("CANTEEN_TEST_DB_USERNAME"),
-                "--spring.datasource.password=" + System.getenv().getOrDefault("CANTEEN_TEST_DB_PASSWORD", ""),
-                "--canteen.demo.enabled=false");
-    }
-
-    private static long insert(JdbcClient jdbc, String sql, Object... parameters) {
-        var key = new GeneratedKeyHolder();
-        jdbc.sql(sql).params(parameters).update(key, "id");
-        return key.getKey().longValue();
-    }
-
-    private static String requiredEnv(String name) {
-        var value = System.getenv(name);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Set " + name + " for a disposable MySQL test database");
-        }
-        return value;
     }
 
     private record DishFixture(long stallId, RequestedLine line) {

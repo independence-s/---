@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch] $Configure)
+param([switch] $Configure, [switch] $InitializeAdmin)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') {
@@ -128,6 +128,13 @@ try {
         CANTEEN_DEMO_DATA = $demoEnabled.ToString().ToLowerInvariant()
         CANTEEN_DEMO_PASSWORD = $demoPassword
     }
+    if ($InitializeAdmin) {
+        $campusAdminName = Read-Host '校级管理员账号（回车使用 campus-admin）'
+        if ([string]::IsNullOrWhiteSpace($campusAdminName)) { $campusAdminName = 'campus-admin' }
+        $campusAdminCredential = [pscredential]::new($campusAdminName.Trim(), (Read-Host '设置校级管理员密码（至少 12 个字符）' -AsSecureString))
+        $backendEnvironment.CANTEEN_ADMIN_USERNAME = $campusAdminCredential.UserName
+        $backendEnvironment.CANTEEN_ADMIN_PASSWORD = $campusAdminCredential.GetNetworkCredential().Password
+    }
     $originalEnvironment = @{}
     foreach ($name in $backendEnvironment.Keys) {
         $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -165,6 +172,7 @@ try {
 
     Write-Host "已启动 $url"
     if ($demoEnabled) { Write-Host '师生账号 demo-diner，商家账号 demo-staff、demo-staff-2 至 demo-staff-12，使用各自初始化时的演示密码。' }
+    if ($InitializeAdmin) { Write-Host "校级管理入口 $url/admin，管理员账号 $($campusAdminCredential.UserName)。" }
     Write-Host '按 Ctrl+C 停止前后端。'
     while (-not $backend.HasExited -and -not $web.HasExited) {
         Start-Sleep -Seconds 1

@@ -1,10 +1,18 @@
 import { shallowRef } from 'vue'
 import { api, ApiError } from './api'
 
+export type AccountRole = 'DINER' | 'STAFF' | 'ADMIN'
+
+export const accountRoleLabel: Record<AccountRole, string> = {
+  DINER: '师生',
+  STAFF: '食堂工作人员',
+  ADMIN: '校级管理员',
+}
+
 export interface Profile {
   id: number
   username: string
-  role: 'DINER' | 'STAFF' | 'ADMIN'
+  role: AccountRole
   stallId: number | null
 }
 

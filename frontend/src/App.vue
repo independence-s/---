@@ -39,6 +39,7 @@ async function handleLogout() {
       </RouterLink>
       <nav class="navigation" aria-label="主导航">
         <RouterLink to="/" exact-active-class="nav-active">浏览菜单</RouterLink>
+        <RouterLink v-if="user?.role === 'ADMIN'" to="/admin" exact-active-class="nav-active">校级管理</RouterLink>
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff" exact-active-class="nav-active">
           店铺管理
         </RouterLink>
@@ -60,8 +61,13 @@ async function handleLogout() {
       </nav>
       <div class="header-user">
         <template v-if="user">
-          <span class="avatar" aria-hidden="true">{{ initial }}</span>
-          <span class="account-name">{{ user.username }}</span>
+          <RouterLink to="/profile" class="account-link" exact-active-class="account-link--active">
+            <span class="avatar" aria-hidden="true">{{ initial }}</span>
+            <span class="account-label">
+              <span class="account-name">{{ user.username }}</span>
+              <small>个人资料</small>
+            </span>
+          </RouterLink>
           <button class="ghost-button" type="button" :disabled="leaving" @click="handleLogout">退出</button>
         </template>
         <RouterLink v-else class="login-link" to="/login">登录</RouterLink>
@@ -74,3 +80,10 @@ async function handleLogout() {
     <RouterView />
   </main>
 </template>
+
+<style scoped>
+.account-link { display: flex; align-items: center; gap: .45rem; min-width: 0; border-radius: .45rem; }
+.account-label { display: grid; line-height: 1.2; min-width: 0; }
+.account-label small { color: var(--brand-strong); font-size: .8rem; font-weight: 650; white-space: nowrap; }
+.account-link:hover small, .account-link--active small { text-decoration: underline; text-underline-offset: .16em; }
+</style>

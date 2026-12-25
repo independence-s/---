@@ -19,7 +19,7 @@ async function submit() {
       errorText.value = '无法确认登录状态，请重试。'
       return
     }
-    await router.replace({ name: profile.role === 'STAFF' ? 'staff' : 'catalog' })
+    await router.replace({ name: profile.role === 'ADMIN' ? 'admin' : profile.role === 'STAFF' ? 'staff' : 'catalog' })
   } catch (error) {
     errorText.value = error instanceof ApiError && error.status === 401
       ? '账号或密码有误。'

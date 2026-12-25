@@ -12,6 +12,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 @Configuration
 class SecurityConfig {
@@ -33,15 +34,17 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, AccountMapper accounts) throws Exception {
         return http
+                .addFilterAfter(new ActiveAccountFilter(accounts), SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/catalog/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .requestMatchers("/api/auth/me").authenticated()
+                        .requestMatchers("/api/auth/me", "/api/auth/profile").authenticated()
+                        .requestMatchers("/api/admin/**").hasRole(Account.Role.ADMIN.name())
                         .requestMatchers("/api/orders", "/api/orders/**").hasRole(Account.Role.DINER.name())
-                        .requestMatchers("/api/wishes").hasRole(Account.Role.DINER.name())
+                        .requestMatchers("/api/wishes", "/api/wishes/**").hasRole(Account.Role.DINER.name())
                         .requestMatchers("/api/staff/**").hasRole(Account.Role.STAFF.name())
                         .anyRequest().denyAll())
                 .formLogin(login -> login

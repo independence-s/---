@@ -15,6 +15,10 @@ final class Catalog {
                  boolean acceptingOrders, long waitingDiners) {
     }
 
+    record StallInfo(long id, long canteenId, String canteenName, int floorNumber, String name,
+                     boolean acceptingOrders) {
+    }
+
     record Dish(long id, String name, BigDecimal price, SaleStatus saleStatus, String photoId, Integer stock) {
     }
 

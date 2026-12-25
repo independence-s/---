@@ -8,6 +8,7 @@ import cn.edu.nuist.canteen.catalog.Catalog.Canteen;
 import cn.edu.nuist.canteen.catalog.Catalog.Dish;
 import cn.edu.nuist.canteen.catalog.Catalog.SaleStatus;
 import cn.edu.nuist.canteen.catalog.Catalog.Stall;
+import cn.edu.nuist.canteen.catalog.Catalog.StallInfo;
 
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -19,6 +20,39 @@ interface CatalogMapper {
 
     @Select("SELECT id, name FROM canteens ORDER BY id")
     List<Canteen> findCanteens();
+
+    @Select("SELECT id, name FROM canteens WHERE id = #{id}")
+    Canteen findCanteen(long id);
+
+    @Insert("INSERT INTO canteens (name) VALUES (#{name})")
+    void insertCanteen(String name);
+
+    @Update("UPDATE canteens SET name = #{name} WHERE id = #{id}")
+    int renameCanteen(long id, String name);
+
+    String STALL_COLUMNS = """
+            SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders
+            """;
+    String STALL_TABLES = " FROM stalls s JOIN canteens c ON c.id = s.canteen_id ";
+
+    @Select(STALL_COLUMNS + STALL_TABLES + "WHERE s.id = #{stallId}")
+    StallInfo findStallInfo(long stallId);
+
+    @Select(STALL_COLUMNS + STALL_TABLES + "ORDER BY s.canteen_id, s.floor_number, s.id")
+    List<StallInfo> findAllStalls();
+
+    @Insert("""
+            INSERT INTO stalls (canteen_id, name, floor_number)
+            SELECT id, #{name}, #{floorNumber} FROM canteens WHERE id = #{canteenId}
+            """)
+    int insertStall(long canteenId, String name, int floorNumber);
+
+    @Update("""
+            UPDATE stalls s JOIN canteens c ON c.id = #{canteenId}
+            SET s.canteen_id = c.id, s.name = #{name}, s.floor_number = #{floorNumber}
+            WHERE s.id = #{stallId}
+            """)
+    int updateStall(long stallId, long canteenId, String name, int floorNumber);
 
     String STALL_WITH_WAITING_DINERS = """
             SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders,

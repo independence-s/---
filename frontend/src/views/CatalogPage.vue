@@ -235,7 +235,7 @@ onUnmounted(() => activeRequest?.abort())
         <h2 id="menu-title">选店点餐</h2>
         <RouterLink v-if="user?.role === 'DINER' && menu" class="ghost-button"
           :to="{ name: 'wishes', query: { canteen: menu.stall.canteenId, stall: menu.stall.id } }">
-          给这家店许愿
+          本店心愿
         </RouterLink>
       </div>
       <div v-if="canteens.length" class="location-controls">

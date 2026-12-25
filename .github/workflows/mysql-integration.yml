@@ -32,9 +32,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Verify daily preparation, inventory concurrency, and idempotent submissions
+      - name: Verify daily preparation, order concurrency, wishes, profiles, and campus administration
         env:
           CANTEEN_TEST_DB_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports[3306] }}/canteen_stock_test
           CANTEEN_TEST_DB_USERNAME: canteen_test
           CANTEEN_TEST_DB_PASSWORD: stock-test-password
-        run: bash ./mvnw --batch-mode -pl backend -Dtest=OrderStockMySqlIT test
+        run: bash ./mvnw --batch-mode -pl backend -Dtest=OrderStockMySqlIT,WishWallMySqlIT,AccountProfileMySqlIT test
