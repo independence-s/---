@@ -102,7 +102,7 @@ npm.cmd run dev
 
 后端构建在根目录执行 `.\mvnw.cmd verify`，前端构建在 `frontend` 执行 `npm.cmd run build`。
 
-### MySQL 库存并发测试
+### MySQL 下单并发测试
 
 在 MySQL 8 上创建独立的 `canteen_stock_test` 测试库，并给测试账号授予该库的读写和迁移权限。在项目根目录运行以下命令，替换为测试库的连接信息。
 
@@ -113,7 +113,10 @@ $env:CANTEEN_TEST_DB_PASSWORD = '你的测试库密码'
 .\mvnw.cmd -pl backend "-Dtest=OrderStockMySqlIT" test
 ```
 
-测试启动真实后端，由 Flyway 迁移表结构，并在测试库中写入一组独立的测试数据。两个顾客的下单事务同时争抢最后一份菜，预期一笔成功、一笔返回 409，库中仅有一份已预留的订单明细，剩余库存为 0。[GitHub Actions](.github/workflows/mysql-integration.yml) 在 push 和 pull request 时使用临时 MySQL 实例运行此用例。
+测试启动真实后端，由 Flyway 迁移表结构，并为每个用例写入独立的测试数据。[GitHub Actions](.github/workflows/mysql-integration.yml) 在 push 和 pull request 时使用临时 MySQL 实例运行两个用例。
+
+- 两个顾客同时争抢最后一份菜。一笔成功，一笔触发 409，库存归零，数据库中仅有一笔订单。
+- 同一个顾客用相同的 `requestId` 和菜品并发提交。两次都返回同一笔订单，数据库中只有一笔订单和一条预留明细，库存从 2 扣到 1。
 
 ## 性能测试
 

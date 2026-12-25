@@ -32,7 +32,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Verify concurrent orders for the last portion
+      - name: Verify inventory concurrency and idempotent submissions
         env:
           CANTEEN_TEST_DB_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports[3306] }}/canteen_stock_test
           CANTEEN_TEST_DB_USERNAME: canteen_test
