@@ -1,6 +1,8 @@
 export type OrderStatus =
   'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED' | 'REJECTED' | 'VOIDED' | 'NO_SHOW'
 
+export type PaymentMethod = 'ON_SITE' | 'SIMULATED'
+
 export const orderLabel: Record<OrderStatus, string> = {
   PENDING: '待接单',
   PREPARING: '备餐中',
@@ -24,6 +26,7 @@ export interface Order {
   pickupCode: string | null
   deliveredAt: string | null
   createdAt: string
+  paymentMethod: PaymentMethod
 }
 
 export interface StateEvent {

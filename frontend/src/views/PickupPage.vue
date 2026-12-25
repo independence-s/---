@@ -4,6 +4,7 @@ import { Search } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
 import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
 
 const code = ref('')
 const detail = ref<OrderDetail | null>(null)
@@ -104,10 +105,7 @@ async function confirmDelivery() {
         <span class="detail-line__price">{{ formatPrice(item.unitPrice) }}</span>
       </li>
     </ul>
-    <div class="detail-total">
-      <span>应付金额</span>
-      <strong>{{ formatPrice(detail.order.total) }}</strong>
-    </div>
+    <OrderPaymentSummary :order="detail.order" />
     <div class="pickup-actions">
       <el-button type="primary" round :loading="confirming" :disabled="loading" @click="confirmDelivery">
         确认交付

@@ -12,6 +12,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 
 import cn.edu.nuist.canteen.CanteenApplication;
+import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
 import cn.edu.nuist.canteen.order.Orders.Submission;
 
@@ -64,10 +65,11 @@ class OrderStockMySqlIT {
             var dish = insertDish(jdbc, 2);
             long diner = insertDiner(jdbc);
             var requestId = UUID.randomUUID();
-            var request = new Submission(dish.stallId(), requestId, List.of(dish.line()));
+            var request = new Submission(dish.stallId(), requestId, List.of(dish.line()), PaymentMethod.SIMULATED);
             var results = runConcurrently(() -> orders.submit(diner, request), () -> orders.submit(diner, request));
 
             assertEquals(results.first(), results.second(), "Both calls must return the same order detail");
+            assertEquals(PaymentMethod.SIMULATED, results.first().order().paymentMethod());
             long persistedOrderId = jdbc.sql("""
                     SELECT id FROM meal_orders WHERE stall_id = ? AND diner_id = ? AND request_id = ?
                     """).params(dish.stallId(), diner, requestId.toString()).query(Long.class).single();

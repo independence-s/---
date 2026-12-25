@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 import cn.edu.nuist.canteen.order.Orders.DishQuote;
+import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
 import cn.edu.nuist.canteen.order.Orders.Status;
 import cn.edu.nuist.canteen.order.Orders.Submission;
@@ -45,7 +46,7 @@ class OrderServiceTest {
 
     private static Summary summary(long id, Status status) {
         return new Summary(id, 10L, "家常快餐", "第一食堂", 1, status, new BigDecimal("20.00"), null, null, null,
-                Instant.parse("2026-01-01T00:00:00Z"));
+                Instant.parse("2026-01-01T00:00:00Z"), PaymentMethod.ON_SITE);
     }
 
     @Test
@@ -64,7 +65,7 @@ class OrderServiceTest {
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(dinerId, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
         assertTrue(error.getReason().contains("价格"));
-        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any(), any());
     }
 
     @Test
@@ -72,7 +73,7 @@ class OrderServiceTest {
         long dinerId = 1L;
         UUID requestId = UUID.randomUUID();
         var created = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.PENDING, new BigDecimal("27.00"), null, null, null,
-                Instant.parse("2026-01-01T00:00:00Z"));
+                Instant.parse("2026-01-01T00:00:00Z"), PaymentMethod.ON_SITE);
         var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2);
 
         when(mapper.lockDiner(dinerId)).thenReturn(dinerId);
@@ -91,7 +92,7 @@ class OrderServiceTest {
 
         assertEquals(Status.PENDING, detail.order().status());
         assertEquals(new BigDecimal("27.00"), detail.order().total());
-        verify(mapper).insertOrder(dinerId, 10L, requestId.toString(), new BigDecimal("27.00"));
+        verify(mapper).insertOrder(dinerId, 10L, requestId.toString(), new BigDecimal("27.00"), PaymentMethod.ON_SITE);
         verify(mapper).insertLines(7L, List.of(line));
         verify(mapper).reserveStock(7L);
         verify(mapper).recordState(7L, dinerId, null, Status.PENDING, null);
@@ -107,7 +108,7 @@ class OrderServiceTest {
         var request = new Submission(10L, UUID.randomUUID(), List.of(new RequestedLine(100L, 2, BigDecimal.ONE)));
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
-        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any(), any());
     }
 
     @Test
@@ -119,7 +120,22 @@ class OrderServiceTest {
         var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
         verify(mapper, never()).reserveStock(anyLong());
-        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any(), any());
+    }
+
+    @Test
+    void rejectsPaymentMethodChangeOnRetry() {
+        var requestId = UUID.randomUUID();
+        when(mapper.lockDiner(1L)).thenReturn(1L);
+        when(mapper.findByRequest(1L, requestId.toString())).thenReturn(summary(7L, Status.PENDING));
+        when(mapper.findLines(7L)).thenReturn(List.of(new Orders.Line(100L, "米饭", BigDecimal.ONE, 1)));
+
+        var request = new Submission(10L, requestId, List.of(new RequestedLine(100L, 1, BigDecimal.ONE)),
+                PaymentMethod.SIMULATED);
+
+        var error = assertThrows(ResponseStatusException.class, () -> service.submit(1L, request));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(mapper, never()).insertOrder(anyLong(), anyLong(), anyString(), any(), any());
     }
 
     @Test
@@ -148,7 +164,7 @@ class OrderServiceTest {
         when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
         when(mapper.markReady(eq(7L), eq(10L), anyString())).thenReturn(1);
         var ready = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.READY, new BigDecimal("20.00"), null, "123456", null,
-                Instant.parse("2026-01-01T00:00:00Z"));
+                Instant.parse("2026-01-01T00:00:00Z"), PaymentMethod.ON_SITE);
         when(mapper.findStallOrder(7L, 10L)).thenReturn(ready);
 
         var result = service.markReady(7L, 2L, 10L);

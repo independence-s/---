@@ -43,7 +43,7 @@ class OrderService {
         String requestId = request.requestId().toString();
         var existing = orders.findByRequest(dinerId, requestId);
         if (existing != null) {
-            return replay(existing, request.stallId(), items);
+            return replay(existing, request, items);
         }
 
         var acceptingOrders = orders.lockStall(request.stallId());
@@ -74,7 +74,7 @@ class OrderService {
         }
 
         BigDecimal total = lines.stream().map(Line::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add);
-        orders.insertOrder(dinerId, request.stallId(), requestId, total);
+        orders.insertOrder(dinerId, request.stallId(), requestId, total, request.paymentMethod());
         var created = orders.findByRequest(dinerId, requestId);
         orders.insertLines(created.id(), lines);
         // Stock was checked under FOR UPDATE. MySQL counts both tables in this joined update.
@@ -222,9 +222,10 @@ class OrderService {
         return order;
     }
 
-    private Detail replay(Summary existing, long stallId, List<RequestedLine> items) {
+    private Detail replay(Summary existing, Submission request, List<RequestedLine> items) {
         var lines = orders.findLines(existing.id());
-        if (existing.stallId() != stallId || lines.size() != items.size()) {
+        if (existing.stallId() != request.stallId() || existing.paymentMethod() != request.paymentMethod()
+                || lines.size() != items.size()) {
             throw conflict("此提交编号已用于另一笔订单");
         }
         for (int i = 0; i < lines.size(); i++) {

@@ -25,9 +25,13 @@ final class Orders {
         PENDING, PREPARING, READY, COMPLETED, CANCELLED, REJECTED, VOIDED, NO_SHOW
     }
 
+    enum PaymentMethod {
+        ON_SITE, SIMULATED
+    }
+
     record Summary(long id, long stallId, String stallName, String canteenName, int floorNumber,
                    Status status, BigDecimal total, String reason, String pickupCode,
-                   Instant deliveredAt, Instant createdAt) {
+                   Instant deliveredAt, Instant createdAt, PaymentMethod paymentMethod) {
     }
 
     record StateEvent(long id, long actorId, String actorUsername, Status previousStatus, Status newStatus,
@@ -49,7 +53,15 @@ final class Orders {
     record Submission(
             @NotNull @Positive Long stallId,
             @NotNull UUID requestId,
-            @NotEmpty List<@NotNull @Valid RequestedLine> items) {
+            @NotEmpty List<@NotNull @Valid RequestedLine> items,
+            PaymentMethod paymentMethod) {
+        Submission {
+            if (paymentMethod == null) paymentMethod = PaymentMethod.ON_SITE;
+        }
+
+        Submission(Long stallId, UUID requestId, List<RequestedLine> items) {
+            this(stallId, requestId, items, PaymentMethod.ON_SITE);
+        }
     }
 
     record RequestedLine(

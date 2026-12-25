@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { ArrowRight, Location, Minus, Plus, Search, Shop, ShoppingBag } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishPhoto, formatPrice, saleLabel, type Canteen, type Menu, type Stall } from '../catalog'
-import type { OrderDetail } from '../orders'
+import type { OrderDetail, PaymentMethod } from '../orders'
+import CheckoutDialog from '../components/CheckoutDialog.vue'
 import { user } from '../session'
 import { useWaitingDiners } from '../useWaitingDiners'
 import defaultPhoto from '../assets/canteen-lunch.jpg'
@@ -38,6 +40,8 @@ const router = useRouter()
 const quantities = ref<Record<number, number>>({})
 const submitting = ref(false)
 const orderError = ref('')
+const checkoutOpen = ref(false)
+const paymentMethod = ref<PaymentMethod>('SIMULATED')
 const basket = ref<HTMLElement | null>(null)
 const activeCanteen = computed(() => canteens.value.find(canteen => canteen.id === canteenId.value))
 const showBasketPanel = computed(() => !user.value || user.value.role === 'DINER')
@@ -54,6 +58,8 @@ const total = computed(() => cart.value.reduce(
   (sum, item) => sum + Math.round(item.expectedPrice * 100) * item.quantity, 0,
 ) / 100)
 const cartCount = computed(() => cart.value.reduce((sum, item) => sum + item.quantity, 0))
+const canCheckout = computed(() => user.value?.role === 'DINER' && !!menu.value?.stall.acceptingOrders
+  && cart.value.length > 0 && !submitting.value)
 const filteredDishes = computed(() => {
   const term = keyword.value.trim().toLowerCase()
   const dishes = menu.value?.dishes ?? []
@@ -64,6 +70,8 @@ function clearCart() {
   quantities.value = {}
   lastSubmission = undefined
   orderError.value = ''
+  checkoutOpen.value = false
+  paymentMethod.value = 'SIMULATED'
 }
 
 function adjust(dishId: number, change: number) {
@@ -74,7 +82,7 @@ function adjust(dishId: number, change: number) {
 }
 
 async function submitOrder() {
-  if (!menu.value?.stall.acceptingOrders || !cart.value.length || submitting.value) return
+  if (!menu.value || !canCheckout.value) return
   const details = {
     stallId: menu.value.stall.id,
     items: cart.value.map(({ dishId, quantity, expectedPrice }) => ({ dishId, quantity, expectedPrice })),
@@ -87,9 +95,10 @@ async function submitOrder() {
   submitting.value = true
   try {
     const result = await api<OrderDetail>('/orders', json('POST', {
-      ...details, requestId: lastSubmission.requestId,
+      ...details, requestId: lastSubmission.requestId, paymentMethod: paymentMethod.value,
     }))
     clearCart()
+    ElMessage.success(result.order.paymentMethod === 'SIMULATED' ? '模拟支付成功，订单已提交。' : '订单已提交。')
     await router.push({ name: 'orders', query: { order: result.order.id } })
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
@@ -224,6 +233,10 @@ onUnmounted(() => activeRequest?.abort())
     <section id="canteen-menu" class="menu-workspace" aria-labelledby="menu-title">
       <div class="menu-section-head">
         <h2 id="menu-title">选店点餐</h2>
+        <RouterLink v-if="user?.role === 'DINER' && menu" class="ghost-button"
+          :to="{ name: 'wishes', query: { canteen: menu.stall.canteenId, stall: menu.stall.id } }">
+          给这家店许愿
+        </RouterLink>
       </div>
       <div v-if="canteens.length" class="location-controls">
         <label class="canteen-picker">
@@ -346,18 +359,17 @@ onUnmounted(() => activeRequest?.abort())
               </li>
             </ul>
             <p v-else class="basket-empty">点击「＋」选菜，每单限一家店。</p>
-            <p v-if="orderError" class="alert" role="alert">{{ orderError }}</p>
+            <p v-if="orderError && !checkoutOpen" class="alert" role="alert">{{ orderError }}</p>
             <div class="basket-total"><span>合计</span><strong>{{ formatPrice(total) }}</strong></div>
             <button
               class="basket-action"
               type="button"
-              :disabled="!cart.length || submitting || !menu?.stall.acceptingOrders"
-              @click="submitOrder"
+              :disabled="!canCheckout"
+              @click="checkoutOpen = true"
             >
-              {{ submitting ? '提交中…' : '提交订单' }}
+              去结算
               <el-icon aria-hidden="true"><ArrowRight /></el-icon>
             </button>
-            <p class="basket-note">到店出示取餐码并现场付款</p>
           </template>
           <template v-else>
             <p class="basket-empty">登录后可以加餐、提交订单和查看取餐码。</p>
@@ -375,6 +387,17 @@ onUnmounted(() => activeRequest?.abort())
         查看餐篮 <el-icon aria-hidden="true"><ArrowRight /></el-icon>
       </button>
     </div>
+    <CheckoutDialog
+      v-model="checkoutOpen"
+      v-model:payment-method="paymentMethod"
+      :stall-name="menu?.stall.name ?? ''"
+      :items="cart"
+      :total="total"
+      :submitting="submitting"
+      :can-submit="canCheckout"
+      :error-text="orderError"
+      @confirm="submitOrder"
+    />
   </section>
 </template>
 

@@ -48,8 +48,14 @@ async function handleLogout() {
         <RouterLink v-if="user?.role === 'STAFF'" to="/staff/pickup" exact-active-class="nav-active">
           取餐核验
         </RouterLink>
+        <RouterLink v-if="user?.role === 'STAFF'" to="/staff/wishes" exact-active-class="nav-active">
+          菜品心愿
+        </RouterLink>
         <RouterLink v-if="user?.role === 'DINER'" to="/orders" exact-active-class="nav-active">
           我的订单
+        </RouterLink>
+        <RouterLink v-if="user?.role === 'DINER'" to="/wishes" exact-active-class="nav-active">
+          我的心愿
         </RouterLink>
       </nav>
       <div class="header-user">

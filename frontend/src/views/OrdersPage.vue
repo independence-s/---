@@ -6,6 +6,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
 import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
 
 const { staff } = defineProps<{ staff: boolean }>()
 const endpoint = staff ? '/staff/orders' : '/orders'
@@ -185,10 +186,7 @@ onUnmounted(() => request?.abort())
           <span class="detail-line__price">{{ formatPrice(item.unitPrice) }}</span>
         </li>
       </ul>
-      <div class="detail-total">
-        <span>应付金额</span>
-        <strong>{{ formatPrice(detail.order.total) }}</strong>
-      </div>
+      <OrderPaymentSummary :order="detail.order" />
 
       <div v-if="detail.order.status === 'PENDING' && staff" class="order-actions">
         <div class="action-row">

@@ -5,6 +5,7 @@ import java.util.List;
 
 import cn.edu.nuist.canteen.order.Orders.DishQuote;
 import cn.edu.nuist.canteen.order.Orders.Line;
+import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
 import cn.edu.nuist.canteen.order.Orders.Status;
 import cn.edu.nuist.canteen.order.Orders.Summary;
 import cn.edu.nuist.canteen.order.Orders.StateEvent;
@@ -20,7 +21,7 @@ interface OrderMapper {
     String SUMMARY = """
             SELECT o.id, o.stall_id, s.name AS stall_name, c.name AS canteen_name, s.floor_number,
                    o.status, o.total, o.reason,
-                   o.pickup_code, o.delivered_at, o.created_at
+                   o.pickup_code, o.delivered_at, o.created_at, o.payment_method
             FROM meal_orders o JOIN stalls s ON s.id = o.stall_id
             JOIN canteens c ON c.id = s.canteen_id
             """;
@@ -103,10 +104,10 @@ interface OrderMapper {
     List<Line> findLines(long orderId);
 
     @Insert("""
-            INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total)
-            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PENDING', #{total})
+            INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total, payment_method)
+            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PENDING', #{total}, #{paymentMethod})
             """)
-    void insertOrder(long dinerId, long stallId, String requestId, BigDecimal total);
+    void insertOrder(long dinerId, long stallId, String requestId, BigDecimal total, PaymentMethod paymentMethod);
 
     @Insert("""
             <script>
