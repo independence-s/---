@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
-import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import { formatPickupNumber, orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
 import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
 
-const code = ref('')
+const route = useRoute()
+const pickupNumber = ref('')
 const detail = ref<OrderDetail | null>(null)
+const checkedOrderPage = ref(false)
 const loading = ref(false)
 const confirming = ref(false)
 const errorText = ref('')
 const successText = ref('')
+let lookupController: AbortController | undefined
 
 function statusClass(status: OrderStatus) {
   return `status-${status.toLowerCase()}`
@@ -19,40 +23,74 @@ function statusClass(status: OrderStatus) {
 
 function clearLookup() {
   detail.value = null
+  checkedOrderPage.value = false
   errorText.value = ''
   successText.value = ''
 }
 
-async function lookup() {
-  const value = code.value.trim()
-  if (!value || loading.value || confirming.value) return
+async function loadReadyOrder(path: string) {
+  lookupController?.abort()
+  lookupController = new AbortController()
+  const signal = lookupController.signal
   clearLookup()
   loading.value = true
   try {
-    detail.value = await api<OrderDetail>(`/staff/pickup-codes/${encodeURIComponent(value)}`)
+    const order = await api<OrderDetail>(path, { signal })
+    if (signal.aborted) return
+    if (order.order.status !== 'READY') {
+      errorText.value = '这笔订单当前不在待取餐状态。'
+      return
+    }
+    detail.value = order
   } catch (error) {
-    detail.value = null
-    errorText.value = errorMessage(error, '取餐码查询失败，请重试。')
+    if (!signal.aborted) errorText.value = errorMessage(error, '查询取餐号失败，请重试。')
   } finally {
-    loading.value = false
+    if (!signal.aborted) loading.value = false
   }
 }
 
+async function lookup() {
+  if (loading.value || confirming.value) return
+  const value = pickupNumber.value.trim()
+  const number = Number(value)
+  if (!/^[0-9]{1,10}$/.test(value) || number < 1 || number > 2147483647) {
+    clearLookup()
+    errorText.value = '请输入有效的取餐号，如 001。'
+    return
+  }
+  await loadReadyOrder(`/staff/pickup-numbers/${number}`)
+}
+
+watch(() => route.query.order, (order) => {
+  if (typeof order === 'string' && /^[1-9][0-9]*$/.test(order)) {
+    void loadReadyOrder(`/staff/orders/${order}`)
+  } else {
+    lookupController?.abort()
+    loading.value = false
+    clearLookup()
+  }
+}, { immediate: true })
+
+onBeforeUnmount(() => lookupController?.abort())
+
 async function confirmDelivery() {
   const order = detail.value?.order
-  if (!order?.pickupCode || order.pickupCode !== code.value.trim() || loading.value || confirming.value) return
+  if (!order || !checkedOrderPage.value || loading.value || confirming.value) return
   confirming.value = true
   errorText.value = ''
   successText.value = ''
   try {
+    const verification = order.pickupNumber === null
+      ? { pickupCode: order.pickupCode }
+      : { pickupNumber: order.pickupNumber, pickupBizDate: order.pickupBizDate, orderPageChecked: true }
     const updated = await api<Order>(
-      `/staff/orders/${order.id}/confirm-pickup`, json('POST', { pickupCode: order.pickupCode }),
+      `/staff/orders/${order.id}/confirm-pickup`, json('POST', verification),
     )
+    clearLookup()
     successText.value = `订单 #${updated.id} 已确认交付。`
-    detail.value = null
-    code.value = ''
+    pickupNumber.value = ''
   } catch (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) detail.value = null
+    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) clearLookup()
     errorText.value = errorMessage(error, '确认交付失败，请重试。')
   } finally {
     confirming.value = false
@@ -63,23 +101,23 @@ async function confirmDelivery() {
 <template>
   <section class="pickup-hero">
     <p class="eyebrow">PICKUP CHECK · 取餐核验</p>
-    <h1>核对取餐码，<span class="accent">把餐交到手上</span></h1>
-    <p class="subheading">输入师生订单上的 6 位取餐码，核对订单与金额后确认交付。</p>
+    <h1>取餐核验</h1>
+    <p class="subheading">按今日取餐号查询，核对师生的订单页后确认交付。跨天订单可从「商家订单」进入核验。</p>
     <form class="pickup-form" @submit.prevent="lookup">
       <el-input
-        v-model="code"
+        v-model="pickupNumber"
         class="pickup-code-input"
-        maxlength="6"
+        maxlength="10"
         inputmode="numeric"
-        placeholder="000000"
-        aria-label="取餐码"
+        placeholder="例如 001"
+        aria-label="今日取餐号"
         :disabled="loading || confirming"
         @input="clearLookup"
       >
         <template #prefix><el-icon><Search /></el-icon></template>
       </el-input>
       <el-button type="primary" size="large" round :loading="loading" :disabled="confirming" native-type="submit">
-        {{ loading ? '查询中…' : '查询取餐码' }}
+        {{ loading ? '查询中…' : '查询取餐号' }}
       </el-button>
     </form>
   </section>
@@ -92,6 +130,10 @@ async function confirmDelivery() {
       <div>
         <p class="eyebrow">ORDER DETAIL</p>
         <h2>订单 #{{ detail.order.id }}</h2>
+        <p v-if="detail.order.pickupNumber !== null" class="subheading">
+          取餐号 {{ formatPickupNumber(detail.order.pickupNumber) }} · {{ detail.order.pickupBizDate }}
+        </p>
+        <p v-else class="subheading">旧版取餐码 {{ detail.order.pickupCode }}</p>
       </div>
       <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
     </div>
@@ -107,7 +149,8 @@ async function confirmDelivery() {
     </ul>
     <OrderPaymentSummary :order="detail.order" />
     <div class="pickup-actions">
-      <el-button type="primary" round :loading="confirming" :disabled="loading" @click="confirmDelivery">
+      <el-checkbox v-model="checkedOrderPage" :disabled="confirming">已核对学生订单页上的订单号和菜品</el-checkbox>
+      <el-button type="primary" round :loading="confirming" :disabled="loading || !checkedOrderPage" @click="confirmDelivery">
         确认交付
       </el-button>
     </div>

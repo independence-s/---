@@ -44,7 +44,7 @@ const emit = defineEmits<{ confirm: [] }>()
           <el-radio value="SIMULATED" border>模拟线上支付</el-radio>
           <el-radio value="ON_SITE" border>到店支付</el-radio>
         </el-radio-group>
-        <p class="muted">{{ paymentMethod === 'SIMULATED' ? '仅用于演示，不会扣款。' : '取餐时出示取餐码并现场付款。' }}</p>
+        <p class="muted">{{ paymentMethod === 'SIMULATED' ? '仅用于演示，不会扣款。' : '取餐时出示订单页并现场付款。' }}</p>
       </fieldset>
       <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
     </div>

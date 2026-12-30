@@ -17,10 +17,12 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
@@ -88,7 +90,74 @@ class OrderStockMySqlIT {
                     SELECT id FROM meal_orders WHERE stall_id = ? AND diner_id = ? AND request_id = ?
                     """).params(dish.stallId(), diner, requestId.toString()).query(Long.class).single();
             assertEquals(persistedOrderId, results.first().order().id());
+            assertEquals(1, results.first().order().pickupNumber());
+            assertEquals(1, jdbc.sql("SELECT last_number FROM stall_pickup_sequences WHERE stall_id = ?")
+                    .param(dish.stallId()).query(Integer.class).single());
             assertSingleReservation(jdbc, dish, 1);
+        }
+    }
+
+    @Test
+    void pickupNumbersAreScopedToStallAndDayAndRequireOrderPageVerification() throws Exception {
+        try (var application = startApplication()) {
+            var jdbc = application.getBean(JdbcClient.class);
+            var orders = application.getBean(OrderService.class);
+            var json = application.getBean(ObjectMapper.class);
+            var today = BusinessDay.today();
+            var yesterday = today.minusDays(1);
+            var dish = insertDish(jdbc, 8);
+            long stall = dish.stallId();
+            var otherDish = insertDish(jdbc, 8);
+            jdbc.sql("UPDATE daily_menu_stock SET planned_stock = NULL, remaining_stock = NULL WHERE dish_id = ?")
+                    .param(dish.line().dishId()).update();
+            jdbc.sql("INSERT INTO stall_pickup_sequences (stall_id, biz_date, last_number) VALUES (?, ?, 9)")
+                    .params(stall, yesterday).update();
+            long firstDiner = insertDiner(jdbc);
+            long secondDiner = insertDiner(jdbc);
+            long yesterdayOrder = insert(jdbc, """
+                    INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total,
+                                             pickup_biz_date, pickup_number)
+                    VALUES (?, ?, ?, 'READY', 12.00, ?, 1)
+                    """, firstDiner, stall, UUID.randomUUID().toString(), yesterday);
+            synchronizeBeforeQuery(application, "lockAvailableDishes");
+            var first = new Submission(stall, UUID.randomUUID(), List.of(dish.line()));
+            var second = new Submission(stall, UUID.randomUUID(), List.of(dish.line()));
+            var results = runConcurrently(() -> orders.submit(firstDiner, first), () -> orders.submit(secondDiner, second));
+            assertEquals(Set.of(1, 2), Set.of(results.first().order().pickupNumber(), results.second().order().pickupNumber()));
+            var numbered = results.first().order().pickupNumber() == 1 ? results.first().order() : results.second().order();
+            assertEquals(today, numbered.pickupBizDate());
+            assertEquals(Orders.Status.PENDING, numbered.status());
+            var otherOrder = orders.submit(firstDiner,
+                    new Submission(otherDish.stallId(), UUID.randomUUID(), List.of(otherDish.line())));
+            assertEquals(1, otherOrder.order().pickupNumber());
+
+            String staffName = "pickup-it-" + UUID.randomUUID();
+            String password = "DailyPickupTest26!";
+            long staff = insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                    staffName, application.getBean(PasswordEncoder.class).encode(password), stall);
+            int port = application.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+            var session = new StaffSession(URI.create("http://127.0.0.1:" + port), json);
+            assertEquals(204, session.post("/api/auth/login", "application/x-www-form-urlencoded",
+                    "username=" + staffName + "&password=" + password).statusCode());
+            String lookup = "/api/staff/pickup-numbers/1";
+            assertEquals(404, session.get(lookup).statusCode(), "An earlier day's ready order is separate from today's lookup");
+            orders.decide(numbered.id(), staff, stall, Orders.Status.PREPARING, null);
+            assertEquals(1, orders.markReady(numbered.id(), staff, stall).pickupNumber());
+            assertEquals(numbered.id(), json.readTree(session.get(lookup).body()).get("order").get("id").asLong());
+
+            String confirmPath = "/api/staff/orders/" + numbered.id() + "/confirm-pickup";
+            var verification = json.createObjectNode().put("pickupNumber", 1).put("pickupBizDate", today.toString());
+            assertEquals(400, session.post(confirmPath, "application/json", json.writeValueAsString(verification)).statusCode());
+            verification.put("orderPageChecked", true).put("pickupBizDate", yesterday.toString());
+            assertEquals(409, session.post(confirmPath, "application/json", json.writeValueAsString(verification)).statusCode());
+            verification.put("pickupBizDate", today.toString());
+            var handled = session.post(confirmPath, "application/json", json.writeValueAsString(verification));
+            assertEquals(200, handled.statusCode());
+            var completed = json.readTree(handled.body());
+            assertEquals("COMPLETED", completed.get("status").asText());
+            assertEquals(1, completed.get("pickupNumber").asInt());
+            assertEquals(409, session.post(confirmPath, "application/json", json.writeValueAsString(verification)).statusCode());
+            assertEquals(Orders.Status.READY, orders.stallOrder(yesterdayOrder, stall).order().status());
         }
     }
 
@@ -295,6 +364,7 @@ class OrderStockMySqlIT {
     private static final class ConcurrentReads implements Interceptor {
         private final String statementId;
         private final CyclicBarrier barrier = new CyclicBarrier(2);
+        private final AtomicInteger remaining = new AtomicInteger(2);
 
         private ConcurrentReads(String statementId) {
             this.statementId = statementId;
@@ -303,7 +373,7 @@ class OrderStockMySqlIT {
         @Override
         public Object intercept(Invocation invocation) throws Throwable {
             var statement = (MappedStatement) invocation.getArgs()[0];
-            if (statementId.equals(statement.getId())) {
+            if (statementId.equals(statement.getId()) && remaining.getAndDecrement() > 0) {
                 // Both transactions reach the locking query before either one acquires the row lock.
                 barrier.await(15, SECONDS);
             }

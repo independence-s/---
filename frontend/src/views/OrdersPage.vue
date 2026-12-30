@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
-import { orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import { formatPickupNumber, orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
 import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
 
 const { staff } = defineProps<{ staff: boolean }>()
@@ -40,6 +40,19 @@ const stepIndex = computed(() => {
   if (status === 'READY') return 2
   if (status === 'COMPLETED') return 3
   return -1
+})
+
+const pickupHint = computed(() => {
+  const order = detail.value?.order
+  if (!order) return ''
+  if (order.status === 'READY') {
+    if (!staff) return '请到店出示这张订单页。'
+    return order.pickupNumber === null ? '核对师生订单页上的旧版取餐码。' : '按号叫餐，交付前核对师生的订单页。'
+  }
+  if (order.status === 'PENDING' || order.status === 'PREPARING') {
+    return staff ? '' : '请等商家叫号后取餐。'
+  }
+  return ''
 })
 
 function statusClass(status: OrderStatus) {
@@ -92,7 +105,9 @@ async function transition(action: Action) {
     const updated = await api<Order>(`${endpoint}/${detail.value.order.id}/${action}`, options)
     reason.value = ''
     await load(updated.id)
-    ElMessage.success(actionMessage[action])
+    ElMessage.success(action === 'ready' && updated.pickupNumber !== null
+      ? `请叫 ${formatPickupNumber(updated.pickupNumber)} 号取餐`
+      : actionMessage[action])
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) await load()
     errorText.value = errorMessage(error, '订单更新失败，请重试。')
@@ -110,7 +125,7 @@ onUnmounted(() => request?.abort())
     <div>
       <p class="eyebrow">{{ staff ? 'ORDER QUEUE · 商家订单' : 'MY ORDERS · 我的订单' }}</p>
       <h1>{{ staff ? '商家订单' : '我的订单' }}</h1>
-      <p class="subheading">{{ staff ? '接单、备餐、交付，一屏看清。' : '每一笔都看得见：进度、取餐码和操作记录。' }}</p>
+      <p class="subheading">{{ staff ? '接单、备餐、叫号和交付。' : '查看取餐号、订单进度和操作记录。' }}</p>
     </div>
     <el-button round :loading="loading" @click="load()">
       <el-icon style="margin-right: .35rem"><Refresh /></el-icon>刷新订单
@@ -138,7 +153,10 @@ onUnmounted(() => request?.abort())
             @click="load(order.id)"
           >
             <div class="order-card__top">
-              <span class="order-id">{{ staff ? `订单 #${order.id}` : order.stallName }}</span>
+              <span class="order-id">
+                {{ staff ? `订单 #${order.id}` : order.stallName }}
+                <span v-if="order.pickupNumber !== null"> · {{ formatPickupNumber(order.pickupNumber) }} 号</span>
+              </span>
               <span class="status-chip" :class="statusClass(order.status)">{{ orderLabel[order.status] }}</span>
             </div>
             <div class="order-card__meta">
@@ -167,10 +185,12 @@ onUnmounted(() => request?.abort())
         <el-step title="已取餐" />
       </el-steps>
 
-      <div v-if="!staff && detail.order.pickupCode" class="pickup-ticket">
-        <span class="pickup-ticket__label">取餐码 · PICKUP CODE</span>
-        <span class="pickup-ticket__code">{{ detail.order.pickupCode }}</span>
-        <span class="pickup-ticket__hint">到「{{ detail.order.stallName }}」出示取餐码</span>
+      <div v-if="detail.order.pickupNumber !== null || detail.order.pickupCode" class="pickup-ticket">
+        <span class="pickup-ticket__label">{{ detail.order.pickupNumber !== null ? '取餐号' : '旧版取餐码' }}</span>
+        <span class="pickup-ticket__code">{{ detail.order.pickupNumber !== null
+          ? formatPickupNumber(detail.order.pickupNumber) : detail.order.pickupCode }}</span>
+        <span v-if="detail.order.pickupBizDate" class="pickup-ticket__hint">{{ detail.order.pickupBizDate }}</span>
+        <span v-if="pickupHint" class="pickup-ticket__hint">{{ pickupHint }}</span>
       </div>
 
       <p v-if="detail.order.reason" class="alert">处理原因：{{ detail.order.reason }}</p>
@@ -219,7 +239,8 @@ onUnmounted(() => request?.abort())
       </div>
       <div v-else-if="detail.order.status === 'READY' && staff" class="order-actions">
         <div class="action-row">
-          <el-button type="primary" round :disabled="acting || loading" @click="router.push('/staff/pickup')">前往取餐核验</el-button>
+          <el-button type="primary" round :disabled="acting || loading"
+            @click="router.push({ name: 'staff-pickup', query: { order: detail.order.id } })">前往取餐核验</el-button>
           <el-button round :disabled="acting || loading" @click="transition('no-show')">标记未取餐</el-button>
         </div>
         <form class="action-form" @submit.prevent="transition('void')">

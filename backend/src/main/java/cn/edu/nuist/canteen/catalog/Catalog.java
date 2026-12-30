@@ -17,6 +17,12 @@ final class Catalog {
 
     record StallInfo(long id, long canteenId, String canteenName, int floorNumber, String name,
                      boolean acceptingOrders) {
+        Stall withWaitingDiners(long count) {
+            return new Stall(id, canteenId, canteenName, floorNumber, name, acceptingOrders, count);
+        }
+    }
+
+    record WaitingCount(long stallId, long diners) {
     }
 
     record Dish(long id, String name, BigDecimal price, SaleStatus saleStatus, String photoId, Integer stock) {

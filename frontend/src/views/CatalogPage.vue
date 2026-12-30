@@ -223,7 +223,7 @@ onUnmounted(() => activeRequest?.abort())
           {{ activeCanteen?.name ?? '信大食堂' }} · {{ floorNumber }} 楼
         </p>
         <h1>今天吃什么？</h1>
-        <p>线上订餐，凭取餐码到店取餐。</p>
+        <p>线上订餐，按号取餐。</p>
         <a class="hero-action" href="#canteen-menu">
           查看菜单 <el-icon aria-hidden="true"><ArrowRight /></el-icon>
         </a>
@@ -372,7 +372,7 @@ onUnmounted(() => activeRequest?.abort())
             </button>
           </template>
           <template v-else>
-            <p class="basket-empty">登录后可以加餐、提交订单和查看取餐码。</p>
+            <p class="basket-empty">登录后可以加餐、提交订单和查看取餐号。</p>
             <RouterLink class="basket-action" to="/login">
               登录点餐 <el-icon aria-hidden="true"><ArrowRight /></el-icon>
             </RouterLink>

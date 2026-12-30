@@ -22,7 +22,8 @@ interface OrderMapper {
     String SUMMARY = """
             SELECT o.id, o.stall_id, s.name AS stall_name, c.name AS canteen_name, s.floor_number,
                    o.status, o.total, o.reason,
-                   o.pickup_code, o.delivered_at, o.created_at, o.payment_method
+                   o.pickup_code, o.delivered_at, o.created_at, o.payment_method,
+                   o.pickup_biz_date, o.pickup_number
             FROM meal_orders o JOIN stalls s ON s.id = o.stall_id
             JOIN canteens c ON c.id = s.canteen_id
             """;
@@ -91,11 +92,17 @@ interface OrderMapper {
     @Select(SUMMARY + "WHERE o.id = #{orderId} AND o.stall_id = #{stallId}")
     Summary findStallOrder(long orderId, long stallId);
 
-    @Select(SUMMARY + "WHERE o.id = #{orderId} AND o.stall_id = #{stallId} FOR UPDATE")
+    @Select(SUMMARY + "WHERE o.id = #{orderId} AND o.stall_id = #{stallId} FOR UPDATE OF o")
     Summary lockStallOrder(long orderId, long stallId);
 
     @Select(SUMMARY + "WHERE o.stall_id = #{stallId} AND o.status = 'READY' AND o.pickup_code = #{pickupCode}")
     Summary findPickup(long stallId, String pickupCode);
+
+    @Select(SUMMARY + """
+            WHERE o.stall_id = #{stallId} AND o.pickup_biz_date = #{bizDate}
+              AND o.status = 'READY' AND o.pickup_number = #{pickupNumber}
+            """)
+    Summary findNumberedPickup(long stallId, LocalDate bizDate, int pickupNumber);
 
     @Select("""
             SELECT e.id, e.actor_id, a.username AS actor_username,
@@ -114,10 +121,26 @@ interface OrderMapper {
     List<Line> findLines(long orderId);
 
     @Insert("""
-            INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total, payment_method)
-            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PENDING', #{total}, #{paymentMethod})
+            INSERT INTO stall_pickup_sequences (stall_id, biz_date, last_number)
+            VALUES (#{stallId}, #{bizDate}, 1)
+            ON DUPLICATE KEY UPDATE last_number = last_number + 1
             """)
-    void insertOrder(long dinerId, long stallId, String requestId, BigDecimal total, PaymentMethod paymentMethod);
+    void incrementPickupNumber(long stallId, LocalDate bizDate);
+
+    @Select("""
+            SELECT last_number FROM stall_pickup_sequences
+            WHERE stall_id = #{stallId} AND biz_date = #{bizDate} FOR UPDATE
+            """)
+    int readPickupNumber(long stallId, LocalDate bizDate);
+
+    @Insert("""
+            INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total, payment_method,
+                                     pickup_biz_date, pickup_number)
+            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PENDING', #{total}, #{paymentMethod},
+                    #{bizDate}, #{pickupNumber})
+            """)
+    void insertOrder(long dinerId, long stallId, String requestId, BigDecimal total, PaymentMethod paymentMethod,
+                     LocalDate bizDate, int pickupNumber);
 
     @Insert("""
             <script>
@@ -142,10 +165,10 @@ interface OrderMapper {
     int decide(long orderId, long stallId, Status status, String reason);
 
     @Update("""
-            UPDATE meal_orders SET status = 'READY', pickup_code = #{pickupCode}
+            UPDATE meal_orders SET status = 'READY', pickup_biz_date = #{bizDate}, pickup_number = #{pickupNumber}
             WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'PREPARING'
             """)
-    int markReady(long orderId, long stallId, String pickupCode);
+    int markReady(long orderId, long stallId, LocalDate bizDate, int pickupNumber);
 
     @Update("""
             UPDATE meal_orders
@@ -153,6 +176,13 @@ interface OrderMapper {
             WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'READY' AND pickup_code = #{pickupCode}
             """)
     int complete(long orderId, long stallId, String pickupCode);
+
+    @Update("""
+            UPDATE meal_orders SET status = 'COMPLETED', delivered_at = CURRENT_TIMESTAMP(6)
+            WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'READY'
+              AND pickup_biz_date = #{bizDate} AND pickup_number = #{pickupNumber}
+            """)
+    int completeNumbered(long orderId, long stallId, LocalDate bizDate, int pickupNumber);
 
     @Update("""
             UPDATE meal_orders SET status = 'VOIDED', reason = #{reason}, pickup_code = NULL

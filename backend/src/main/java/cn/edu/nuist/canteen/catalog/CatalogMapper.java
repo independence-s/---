@@ -9,6 +9,7 @@ import cn.edu.nuist.canteen.catalog.Catalog.Dish;
 import cn.edu.nuist.canteen.catalog.Catalog.SaleStatus;
 import cn.edu.nuist.canteen.catalog.Catalog.Stall;
 import cn.edu.nuist.canteen.catalog.Catalog.StallInfo;
+import cn.edu.nuist.canteen.catalog.Catalog.WaitingCount;
 
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -34,6 +35,10 @@ interface CatalogMapper {
             SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders
             """;
     String STALL_TABLES = " FROM stalls s JOIN canteens c ON c.id = s.canteen_id ";
+    String WAITING_STATUS = "status IN ('PENDING', 'PREPARING')";
+
+    @Select(STALL_COLUMNS + STALL_TABLES + "WHERE s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
+    List<StallInfo> findStalls(long canteenId);
 
     @Select(STALL_COLUMNS + STALL_TABLES + "WHERE s.id = #{stallId}")
     StallInfo findStallInfo(long stallId);
@@ -54,19 +59,19 @@ interface CatalogMapper {
             """)
     int updateStall(long stallId, long canteenId, String name, int floorNumber);
 
-    String STALL_WITH_WAITING_DINERS = """
-            SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders,
-                   (SELECT COUNT(DISTINCT o.diner_id)
-                    FROM meal_orders o
-                    WHERE o.stall_id = s.id AND o.status IN ('PENDING', 'PREPARING')) AS waiting_diners
-            FROM stalls s JOIN canteens c ON c.id = s.canteen_id
-            """;
-
-    @Select(STALL_WITH_WAITING_DINERS + "WHERE s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
-    List<Stall> findStalls(long canteenId);
-
-    @Select(STALL_WITH_WAITING_DINERS + "WHERE s.id = #{stallId}")
+    // A single stall uses a constant ID and a covering index range scan.
+    @Select(STALL_COLUMNS + ", (SELECT COUNT(DISTINCT diner_id) FROM meal_orders WHERE stall_id = s.id AND "
+            + WAITING_STATUS + ") AS waiting_diners" + STALL_TABLES + "WHERE s.id = #{stallId}")
     Stall findStall(long stallId);
+
+    @Select("""
+            <script>
+            SELECT stall_id, COUNT(DISTINCT diner_id) AS diners
+            FROM meal_orders WHERE stall_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            AND
+            """ + WAITING_STATUS + " GROUP BY stall_id</script>")
+    List<WaitingCount> countWaitingDiners(List<Long> ids);
 
     @Select("""
             SELECT d.id, d.name, s.sale_price AS price,

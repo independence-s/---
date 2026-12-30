@@ -12,6 +12,7 @@ import cn.edu.nuist.canteen.order.Orders.Submission;
 import cn.edu.nuist.canteen.order.Orders.Summary;
 import cn.edu.nuist.canteen.order.Orders.Voiding;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -97,9 +98,14 @@ class OrderController {
         return orders.pickup(principal.stallId(), code.strip());
     }
 
+    @GetMapping("/staff/pickup-numbers/{number}")
+    Detail numberedPickup(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable @Positive int number) {
+        return orders.numberedPickup(principal.stallId(), number);
+    }
+
     @PostMapping("/staff/orders/{id}/confirm-pickup")
     Summary confirmPickup(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable long id,
             @Valid @RequestBody PickupConfirmation request) {
-        return orders.confirmPickup(id, principal.stallId(), principal.accountId(), request.pickupCode());
+        return orders.confirmPickup(id, principal.stallId(), principal.accountId(), request);
     }
 }

@@ -24,9 +24,15 @@ export interface Order {
   total: number
   reason: string | null
   pickupCode: string | null
+  pickupNumber: number | null
+  pickupBizDate: string | null
   deliveredAt: string | null
   createdAt: string
   paymentMethod: PaymentMethod
+}
+
+export function formatPickupNumber(number: number) {
+  return String(number).padStart(3, '0')
 }
 
 export interface StateEvent {

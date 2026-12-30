@@ -35,11 +35,11 @@ async function submit() {
     <section class="login-art">
       <p class="eyebrow eyebrow--light">CAMPUS CANTEEN · 信大食堂</p>
       <h1>好好吃饭，<br>是今天的<span class="accent">头等大事</span>。</h1>
-      <p class="login-art__text">选好食堂和楼层，找到喜欢的店。下单后凭取餐码到店取餐。</p>
+      <p class="login-art__text">选好食堂和楼层，找到喜欢的店。下单后查看取餐号，等商家叫号。</p>
       <div class="login-art__chips">
         <span>🍚 今日菜单</span>
         <span>⏱ 错峰自取</span>
-        <span>🎫 取餐码</span>
+        <span>🎫 取餐号</span>
       </div>
     </section>
 

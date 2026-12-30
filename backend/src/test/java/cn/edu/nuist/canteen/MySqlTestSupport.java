@@ -19,7 +19,8 @@ public final class MySqlTestSupport {
                 "--spring.datasource.url=" + requiredEnv("CANTEEN_TEST_DB_URL"),
                 "--spring.datasource.username=" + requiredEnv("CANTEEN_TEST_DB_USERNAME"),
                 "--spring.datasource.password=" + System.getenv().getOrDefault("CANTEEN_TEST_DB_PASSWORD", ""),
-                "--canteen.demo.enabled=false"));
+                "--canteen.demo.enabled=false",
+                "--canteen.redis.enabled=false"));
         options.addAll(List.of(extraOptions));
         return new SpringApplicationBuilder(CanteenApplication.class).run(options.toArray(String[]::new));
     }

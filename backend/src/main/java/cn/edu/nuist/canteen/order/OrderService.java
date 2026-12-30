@@ -1,20 +1,21 @@
 package cn.edu.nuist.canteen.order;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
 
 import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.Detail;
 import cn.edu.nuist.canteen.order.Orders.Line;
+import cn.edu.nuist.canteen.order.Orders.PickupConfirmation;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
 import cn.edu.nuist.canteen.order.Orders.Status;
 import cn.edu.nuist.canteen.order.Orders.Submission;
 import cn.edu.nuist.canteen.order.Orders.Summary;
 
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,9 +25,11 @@ import org.springframework.web.server.ResponseStatusException;
 class OrderService {
 
     private final OrderMapper orders;
+    private final ApplicationEventPublisher events;
 
-    OrderService(OrderMapper orders) {
+    OrderService(OrderMapper orders, ApplicationEventPublisher events) {
         this.orders = orders;
+        this.events = events;
     }
 
     @Transactional
@@ -75,7 +78,8 @@ class OrderService {
         }
 
         BigDecimal total = lines.stream().map(Line::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add);
-        orders.insertOrder(dinerId, request.stallId(), requestId, total, request.paymentMethod());
+        int pickupNumber = nextPickupNumber(request.stallId(), bizDate);
+        orders.insertOrder(dinerId, request.stallId(), requestId, total, request.paymentMethod(), bizDate, pickupNumber);
         var created = orders.findByRequest(dinerId, requestId);
         orders.insertLines(created.id(), lines);
         // Stock was checked under FOR UPDATE. MySQL counts both tables in this joined update.
@@ -83,6 +87,7 @@ class OrderService {
             orders.reserveStock(created.id());
         }
         orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
+        events.publishEvent(new WaitingDinersChanged(created.stallId()));
         return detail(created);
     }
 
@@ -125,20 +130,19 @@ class OrderService {
         if (current.status() != Status.PREPARING) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
-        for (int attempt = 0; attempt < 10; attempt++) {
-            String pickupCode = randomPickupCode();
-            try {
-                int changed = orders.markReady(orderId, stallId, pickupCode);
-                if (changed == 0) {
-                    throw conflict("订单状态已变化，请刷新后查看");
-                }
-                orders.recordState(orderId, actorId, Status.PREPARING, Status.READY, null);
-                return orders.findStallOrder(orderId, stallId);
-            } catch (DuplicateKeyException duplicate) {
-                // Another order in this stall currently holds this code, try another one.
-            }
+        LocalDate bizDate = current.pickupBizDate();
+        Integer pickupNumber = current.pickupNumber();
+        // Orders placed before V16 get a number when they first enter READY.
+        if (pickupNumber == null) {
+            bizDate = BusinessDay.today();
+            pickupNumber = nextPickupNumber(stallId, bizDate);
         }
-        throw conflict("暂时无法生成取餐码，请重试");
+        if (orders.markReady(orderId, stallId, bizDate, pickupNumber) == 0) {
+            throw conflict("订单状态已变化，请刷新后查看");
+        }
+        orders.recordState(orderId, actorId, Status.PREPARING, Status.READY, null);
+        events.publishEvent(new WaitingDinersChanged(stallId));
+        return orders.findStallOrder(orderId, stallId);
     }
 
     @Transactional
@@ -174,6 +178,9 @@ class OrderService {
         }
         releaseStock(orderId);
         orders.recordState(orderId, actorId, current.status(), Status.VOIDED, reason);
+        if (current.status() == Status.PREPARING) {
+            events.publishEvent(new WaitingDinersChanged(stallId));
+        }
         return orders.findStallOrder(orderId, stallId);
     }
 
@@ -185,9 +192,19 @@ class OrderService {
         return detail(summary);
     }
 
+    Detail numberedPickup(long stallId, int pickupNumber) {
+        var summary = orders.findNumberedPickup(stallId, BusinessDay.today(), pickupNumber);
+        if (summary == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "今天没有这个号码的待取餐订单");
+        }
+        return detail(summary);
+    }
+
     @Transactional
-    public Summary confirmPickup(long orderId, long stallId, long actorId, String pickupCode) {
-        int changed = orders.complete(orderId, stallId, pickupCode);
+    public Summary confirmPickup(long orderId, long stallId, long actorId, PickupConfirmation request) {
+        int changed = request.pickupCode() == null
+                ? orders.completeNumbered(orderId, stallId, request.pickupBizDate(), request.pickupNumber())
+                : orders.complete(orderId, stallId, request.pickupCode());
         var order = orders.findStallOrder(orderId, stallId);
         if (order == null) {
             throw notFound();
@@ -196,7 +213,7 @@ class OrderService {
             if (order.status() != Status.READY) {
                 throw conflict("订单已不在待取餐状态，请重新核验");
             }
-            throw conflict("取餐码与此订单不匹配，请重新核验");
+            throw conflict("取餐信息与此订单不匹配，请重新核验");
         }
         orders.recordState(orderId, actorId, Status.READY, Status.COMPLETED, null);
         return order;
@@ -218,6 +235,7 @@ class OrderService {
         }
         if (order.status() == Status.CANCELLED || order.status() == Status.REJECTED) {
             releaseStock(order.id());
+            events.publishEvent(new WaitingDinersChanged(order.stallId()));
         }
         orders.recordState(order.id(), actorId, previous, order.status(), order.reason());
         return order;
@@ -245,8 +263,9 @@ class OrderService {
         orders.releaseLegacyStock(orderId);
     }
 
-    private static String randomPickupCode() {
-        return String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+    private int nextPickupNumber(long stallId, LocalDate bizDate) {
+        orders.incrementPickupNumber(stallId, bizDate);
+        return orders.readPickupNumber(stallId, bizDate);
     }
 
     private static ResponseStatusException notFound() {

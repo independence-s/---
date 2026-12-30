@@ -21,9 +21,11 @@ import org.springframework.web.server.ResponseStatusException;
 class CatalogController {
 
     private final CatalogMapper catalog;
+    private final StallQueries stalls;
 
-    CatalogController(CatalogMapper catalog) {
+    CatalogController(CatalogMapper catalog, StallQueries stalls) {
         this.catalog = catalog;
+        this.stalls = stalls;
     }
 
     @GetMapping(value = "/photos/{photoId}", produces = MediaType.IMAGE_JPEG_VALUE)
@@ -42,12 +44,12 @@ class CatalogController {
 
     @GetMapping("/canteens/{canteenId}/stalls")
     List<Stall> listStalls(@PathVariable long canteenId) {
-        return catalog.findStalls(canteenId);
+        return stalls.forCanteen(canteenId);
     }
 
     @GetMapping("/stalls/{stallId}/menu")
     Menu menu(@PathVariable long stallId) {
-        var stall = catalog.findStall(stallId);
+        var stall = stalls.forMenu(stallId);
         if (stall == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
         }

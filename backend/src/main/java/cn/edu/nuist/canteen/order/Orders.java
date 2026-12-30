@@ -2,6 +2,7 @@ package cn.edu.nuist.canteen.order;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,7 +32,8 @@ final class Orders {
 
     record Summary(long id, long stallId, String stallName, String canteenName, int floorNumber,
                    Status status, BigDecimal total, String reason, String pickupCode,
-                   Instant deliveredAt, Instant createdAt, PaymentMethod paymentMethod) {
+                   Instant deliveredAt, Instant createdAt, PaymentMethod paymentMethod,
+                   LocalDate pickupBizDate, Integer pickupNumber) {
     }
 
     record StateEvent(long id, long actorId, String actorUsername, Status previousStatus, Status newStatus,
@@ -76,7 +78,15 @@ final class Orders {
     record Voiding(@NotBlank @Size(max = 240) String reason) {
     }
 
-    record PickupConfirmation(@NotBlank @Pattern(regexp = "[0-9]{6}") String pickupCode) {
+    record PickupConfirmation(@Pattern(regexp = "[0-9]{6}") String pickupCode,
+                              LocalDate pickupBizDate, @Positive Integer pickupNumber, Boolean orderPageChecked) {
+        @AssertTrue(message = "请核对学生订单页后确认取餐")
+        public boolean isValid() {
+            if (pickupCode != null) {
+                return pickupBizDate == null && pickupNumber == null;
+            }
+            return pickupBizDate != null && pickupNumber != null && Boolean.TRUE.equals(orderPageChecked);
+        }
     }
 
     record NoShow(@AssertTrue(message = "请确认本餐段已结束") boolean mealEnded) {
