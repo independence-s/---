@@ -5,8 +5,13 @@ import static cn.edu.nuist.canteen.MySqlTestSupport.startApplication;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -14,6 +19,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.edu.nuist.canteen.catalog.BusinessDay;
@@ -50,6 +57,61 @@ import tools.jackson.databind.ObjectMapper;
 class OrderStockMySqlIT {
 
     private static final String PREP = "/api/staff/daily-prep";
+
+    @Test
+    void orderEventsReachOnlyTheOrderOwnerAndItsStallAfterCommit() throws Exception {
+        try (var application = startApplication()) {
+            var jdbc = application.getBean(JdbcClient.class);
+            var orders = application.getBean(OrderService.class);
+            var json = application.getBean(ObjectMapper.class);
+            int port = application.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+            var base = URI.create("http://127.0.0.1:" + port);
+            var dish = insertDish(jdbc, 2);
+            var anotherDish = insertDish(jdbc, 2);
+            var password = "OrderStreamTest26!";
+            var hash = application.getBean(PasswordEncoder.class).encode(password);
+            var dinerName = "stream-diner-" + UUID.randomUUID();
+            long dinerId = insert(jdbc, "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'DINER')",
+                    dinerName, hash);
+            var otherDinerName = "stream-other-diner-" + UUID.randomUUID();
+            insert(jdbc, "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'DINER')", otherDinerName, hash);
+            var staffName = "stream-staff-" + UUID.randomUUID();
+            long staffId = insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                    staffName, hash, dish.stallId());
+            var otherStaffName = "stream-other-staff-" + UUID.randomUUID();
+            insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                    otherStaffName, hash, anotherDish.stallId());
+            var diner = new StaffSession(base, json);
+            var staff = new StaffSession(base, json);
+            var otherDiner = new StaffSession(base, json);
+            var otherStaff = new StaffSession(base, json);
+            assertEquals(401, diner.get("/api/orders/events").statusCode());
+            diner.login(dinerName, password);
+            staff.login(staffName, password);
+            otherDiner.login(otherDinerName, password);
+            otherStaff.login(otherStaffName, password);
+            assertEquals(403, diner.get("/api/staff/orders/events").statusCode());
+            assertEquals(403, staff.get("/api/orders/events").statusCode());
+
+            try (var dinerStream = diner.events("/api/orders/events");
+                 var staffStream = staff.events("/api/staff/orders/events");
+                 var otherDinerStream = otherDiner.events("/api/orders/events");
+                 var otherStaffStream = otherStaff.events("/api/staff/orders/events")) {
+                var created = orders.submit(dinerId, new Submission(dish.stallId(), UUID.randomUUID(), List.of(dish.line())));
+                long id = created.order().id();
+                assertEquals("orders-changed", dinerStream.next(5));
+                assertEquals("orders-changed", staffStream.next(5));
+                assertEquals("PENDING", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
+
+                orders.decide(id, staffId, dish.stallId(), Orders.Status.PREPARING, null);
+                assertEquals("orders-changed", dinerStream.next(5));
+                assertEquals("orders-changed", staffStream.next(5));
+                assertEquals("PREPARING", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
+                assertNull(otherDinerStream.next(1));
+                assertNull(otherStaffStream.next(1));
+            }
+        }
+    }
 
     @Test
     void onlyOneOfTwoDinersCanBuyTheLastPortion() throws Exception {
@@ -323,6 +385,31 @@ class OrderStockMySqlIT {
     private record ConcurrentResults<T>(T first, T second) {
     }
 
+    private record EventStream(InputStream body, LinkedBlockingQueue<String> notifications) implements AutoCloseable {
+        private EventStream(InputStream body) {
+            this(body, new LinkedBlockingQueue<>());
+            Thread.startVirtualThread(() -> {
+                try (var reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.startsWith("event:")) notifications.add(line.substring(6).strip());
+                    }
+                } catch (IOException disconnected) {
+                    // Closing the response can interrupt the background reader.
+                }
+            });
+        }
+
+        String next(long seconds) throws InterruptedException {
+            return notifications.poll(seconds, SECONDS);
+        }
+
+        @Override
+        public void close() throws IOException {
+            body.close();
+        }
+    }
+
     private static final class StaffSession {
         private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
                 .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
@@ -336,6 +423,21 @@ class OrderStockMySqlIT {
 
         private HttpResponse<String> get(String path) throws Exception {
             return client.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private void login(String username, String password) throws Exception {
+            assertEquals(204, post("/api/auth/login", "application/x-www-form-urlencoded",
+                    "username=" + username + "&password=" + password).statusCode());
+        }
+
+        private EventStream events(String path) throws Exception {
+            var response = client.send(request(path).header("Accept", "text/event-stream").GET().build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() != 200) {
+                response.body().close();
+                throw new AssertionError("Expected event stream for " + path + ", got " + response.statusCode());
+            }
+            return new EventStream(response.body());
         }
 
         private HttpResponse<String> confirm(LocalDate date, long limitedDish, long unlimitedDish) throws Exception {

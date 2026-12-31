@@ -12,10 +12,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 class ActiveAccountFilter extends OncePerRequestFilter {
 
-    private final AccountMapper accounts;
+    private final ActiveSessions sessions;
 
-    ActiveAccountFilter(AccountMapper accounts) {
-        this.accounts = accounts;
+    ActiveAccountFilter(ActiveSessions sessions) {
+        this.sessions = sessions;
     }
 
     @Override
@@ -31,7 +31,7 @@ class ActiveAccountFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof CanteenPrincipal principal
-                && !accounts.hasActiveSession(principal.accountId(), principal.sessionVersion())) {
+                && !sessions.isActive(principal)) {
             var session = request.getSession(false);
             if (session != null) {
                 try {

@@ -87,6 +87,7 @@ class OrderService {
             orders.reserveStock(created.id());
         }
         orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
+        events.publishEvent(new OrderChanged(dinerId, created.stallId()));
         events.publishEvent(new WaitingDinersChanged(created.stallId()));
         return detail(created);
     }
@@ -140,7 +141,7 @@ class OrderService {
         if (orders.markReady(orderId, stallId, bizDate, pickupNumber) == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
-        orders.recordState(orderId, actorId, Status.PREPARING, Status.READY, null);
+        recordTransition(orderId, stallId, actorId, Status.PREPARING, Status.READY, null);
         events.publishEvent(new WaitingDinersChanged(stallId));
         return orders.findStallOrder(orderId, stallId);
     }
@@ -159,7 +160,7 @@ class OrderService {
             throw conflict("订单状态已变化，请刷新后查看");
         }
         releaseStock(orderId);
-        orders.recordState(orderId, actorId, Status.READY, Status.NO_SHOW, null);
+        recordTransition(orderId, stallId, actorId, Status.READY, Status.NO_SHOW, null);
         return orders.findStallOrder(orderId, stallId);
     }
 
@@ -177,7 +178,7 @@ class OrderService {
             throw conflict("订单状态已变化，请刷新后查看");
         }
         releaseStock(orderId);
-        orders.recordState(orderId, actorId, current.status(), Status.VOIDED, reason);
+        recordTransition(orderId, stallId, actorId, current.status(), Status.VOIDED, reason);
         if (current.status() == Status.PREPARING) {
             events.publishEvent(new WaitingDinersChanged(stallId));
         }
@@ -215,7 +216,7 @@ class OrderService {
             }
             throw conflict("取餐信息与此订单不匹配，请重新核验");
         }
-        orders.recordState(orderId, actorId, Status.READY, Status.COMPLETED, null);
+        recordTransition(orderId, stallId, actorId, Status.READY, Status.COMPLETED, null);
         return order;
     }
 
@@ -237,8 +238,13 @@ class OrderService {
             releaseStock(order.id());
             events.publishEvent(new WaitingDinersChanged(order.stallId()));
         }
-        orders.recordState(order.id(), actorId, previous, order.status(), order.reason());
+        recordTransition(order.id(), order.stallId(), actorId, previous, order.status(), order.reason());
         return order;
+    }
+
+    private void recordTransition(long orderId, long stallId, long actorId, Status previous, Status next, String reason) {
+        orders.recordState(orderId, actorId, previous, next, reason);
+        events.publishEvent(new OrderChanged(orders.findDinerId(orderId), stallId));
     }
 
     private Detail replay(Summary existing, Submission request, List<RequestedLine> items) {

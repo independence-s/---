@@ -11,10 +11,14 @@ import cn.edu.nuist.canteen.order.Orders.Status;
 import cn.edu.nuist.canteen.order.Orders.Submission;
 import cn.edu.nuist.canteen.order.Orders.Summary;
 import cn.edu.nuist.canteen.order.Orders.Voiding;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,15 +27,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api")
 class OrderController {
 
     private final OrderService orders;
+    private final OrderStreams streams;
 
-    OrderController(OrderService orders) {
+    OrderController(OrderService orders, OrderStreams streams) {
         this.orders = orders;
+        this.streams = streams;
     }
 
     @PostMapping("/orders")
@@ -43,6 +50,12 @@ class OrderController {
     @GetMapping("/orders")
     List<Summary> dinerOrders(@AuthenticationPrincipal CanteenPrincipal principal) {
         return orders.dinerOrders(principal.accountId());
+    }
+
+    @GetMapping(value = {"/orders/events", "/staff/orders/events"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    ResponseEntity<SseEmitter> orderEvents(@AuthenticationPrincipal CanteenPrincipal principal, HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noCache()).header("X-Accel-Buffering", "no")
+                .body(streams.connect(principal, request.getSession(false)));
     }
 
     @GetMapping("/orders/{id}")

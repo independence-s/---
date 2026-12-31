@@ -2,9 +2,9 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
-import { api, ApiError, errorMessage, json } from '../api'
+import { api, ApiError, errorMessage } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
-import { formatPickupNumber, orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import { confirmOrderPickup, formatPickupNumber, orderLabel, type OrderDetail, type OrderStatus } from '../orders'
 import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
 
 const route = useRoute()
@@ -80,12 +80,7 @@ async function confirmDelivery() {
   errorText.value = ''
   successText.value = ''
   try {
-    const verification = order.pickupNumber === null
-      ? { pickupCode: order.pickupCode }
-      : { pickupNumber: order.pickupNumber, pickupBizDate: order.pickupBizDate, orderPageChecked: true }
-    const updated = await api<Order>(
-      `/staff/orders/${order.id}/confirm-pickup`, json('POST', verification),
-    )
+    const updated = await confirmOrderPickup(order)
     clearLookup()
     successText.value = `订单 #${updated.id} 已确认交付。`
     pickupNumber.value = ''

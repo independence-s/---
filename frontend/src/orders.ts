@@ -1,3 +1,5 @@
+import { api, json } from './api'
+
 export type OrderStatus =
   'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED' | 'REJECTED' | 'VOIDED' | 'NO_SHOW'
 
@@ -33,6 +35,13 @@ export interface Order {
 
 export function formatPickupNumber(number: number) {
   return String(number).padStart(3, '0')
+}
+
+export function confirmOrderPickup(order: Order) {
+  const verification = order.pickupNumber === null
+    ? { pickupCode: order.pickupCode }
+    : { pickupNumber: order.pickupNumber, pickupBizDate: order.pickupBizDate, orderPageChecked: true }
+  return api<Order>(`/staff/orders/${order.id}/confirm-pickup`, json('POST', verification))
 }
 
 export interface StateEvent {

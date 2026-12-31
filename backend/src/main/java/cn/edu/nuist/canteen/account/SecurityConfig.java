@@ -34,9 +34,9 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, AccountMapper accounts) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, ActiveSessions sessions) throws Exception {
         return http
-                .addFilterAfter(new ActiveAccountFilter(accounts), SecurityContextHolderFilter.class)
+                .addFilterAfter(new ActiveAccountFilter(sessions), SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/catalog/**").permitAll()

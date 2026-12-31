@@ -80,6 +80,9 @@ interface OrderMapper {
     @Select(SUMMARY + "WHERE o.diner_id = #{dinerId} AND o.request_id = #{requestId}")
     Summary findByRequest(long dinerId, String requestId);
 
+    @Select("SELECT diner_id FROM meal_orders WHERE id = #{orderId}")
+    long findDinerId(long orderId);
+
     @Select(SUMMARY + "WHERE o.diner_id = #{dinerId} ORDER BY o.id DESC")
     List<Summary> findByDiner(long dinerId);
 

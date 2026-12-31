@@ -1,28 +1,34 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import { dishEmoji, formatPrice } from '../catalog'
-import { formatPickupNumber, orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
+import { confirmOrderPickup, formatPickupNumber, orderLabel, type Order, type OrderDetail, type OrderStatus } from '../orders'
 import OrderPaymentSummary from '../components/OrderPaymentSummary.vue'
+import { useOrderUpdates } from '../useOrderUpdates'
 
 const { staff } = defineProps<{ staff: boolean }>()
-const endpoint = staff ? '/staff/orders' : '/orders'
+const endpoint = computed(() => staff ? '/staff/orders' : '/orders')
 const route = useRoute()
-const router = useRouter()
 const orders = ref<Order[]>([])
 const activeId = ref<number | null>(null)
 const detail = ref<OrderDetail | null>(null)
 const loading = ref(false)
 const acting = ref(false)
 const errorText = ref('')
+const readError = ref('')
 const reason = ref('')
+const pickupOpen = ref(false)
+const pickupTarget = ref<OrderDetail | null>(null)
+const pickupError = ref('')
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 let request: AbortController | undefined
+let refreshQueued = false
+let active = true
 
-type Action = 'accept' | 'reject' | 'cancel' | 'ready' | 'void' | 'no-show'
+type Action = 'accept' | 'reject' | 'cancel' | 'ready' | 'void' | 'no-show' | 'confirm-pickup'
 
 const actionMessage: Record<Action, string> = {
   accept: '已接单',
@@ -31,6 +37,7 @@ const actionMessage: Record<Action, string> = {
   ready: '已标记备餐完成',
   void: '订单已作废',
   'no-show': '已标记未取餐',
+  'confirm-pickup': '已确认交付',
 }
 
 const stepIndex = computed(() => {
@@ -55,46 +62,92 @@ const pickupHint = computed(() => {
   return ''
 })
 
+const pickupStillReady = computed(() => detail.value?.order.id === pickupTarget.value?.order.id
+  && detail.value?.order.status === 'READY')
+
 function statusClass(status: OrderStatus) {
   return `status-${status.toLowerCase()}`
 }
 
-async function load(id?: number) {
+function selectOrder(id: number | null) {
+  if (activeId.value === id) return
+  activeId.value = id
+  detail.value = null
+  reason.value = ''
+  pickupOpen.value = false
+}
+
+function refreshInBackground() {
+  if (!active || document.hidden) return
+  if (request || acting.value) {
+    refreshQueued = true
+    return
+  }
+  refreshQueued = false
+  void load(undefined, true)
+}
+
+async function load(id?: number, quiet = false) {
+  if (!active) return
   request?.abort()
-  request = new AbortController()
-  const signal = request.signal
-  loading.value = true
-  errorText.value = ''
+  const controller = new AbortController()
+  request = controller
+  const { signal } = controller
+  const path = endpoint.value
+  if (!quiet) {
+    loading.value = true
+    readError.value = ''
+    errorText.value = ''
+  }
   try {
     if (id === undefined) {
-      const result = await api<Order[]>(endpoint, { signal })
+      const result = await api<Order[]>(path, { signal })
       if (signal.aborted) return
       orders.value = result
       const desiredId = activeId.value ?? Number(route.query.order)
-      activeId.value = result.find(order => order.id === desiredId)?.id ?? result[0]?.id ?? null
+      selectOrder(result.find(order => order.id === desiredId)?.id ?? result[0]?.id ?? null)
     } else {
-      activeId.value = id
-      detail.value = null
-      reason.value = ''
+      selectOrder(id)
     }
-    if (activeId.value === null) {
-      detail.value = null
-      return
+    if (activeId.value !== null) {
+      const result = await api<OrderDetail>(`${path}/${activeId.value}`, { signal })
+      if (signal.aborted) return
+      detail.value = result
     }
-    const result = await api<OrderDetail>(`${endpoint}/${activeId.value}`, { signal })
-    if (!signal.aborted) detail.value = result
+    readError.value = ''
   } catch (error) {
-    if (!signal.aborted) errorText.value = errorMessage(error, '订单加载失败，请重试。')
+    const expired = error instanceof ApiError && (error.status === 401 || error.status === 403)
+    if (!signal.aborted && (!quiet || expired)) readError.value = errorMessage(error, '订单加载失败，请重试。')
   } finally {
-    if (!signal.aborted) loading.value = false
+    if (request === controller) {
+      request = undefined
+      if (!quiet) loading.value = false
+      if (refreshQueued) refreshInBackground()
+    }
   }
 }
 
+function openPickup() {
+  if (detail.value?.order.status !== 'READY') return
+  pickupTarget.value = detail.value
+  pickupError.value = ''
+  pickupOpen.value = true
+}
+
+function clearPickupTarget() {
+  if (!pickupOpen.value) pickupTarget.value = null
+}
+
 async function transition(action: Action) {
-  if (!detail.value || acting.value) return
+  const inlinePickup = action === 'confirm-pickup'
+  const order = (inlinePickup ? pickupTarget.value : detail.value)?.order
+  if (!order || acting.value || loading.value || (inlinePickup && !pickupStillReady.value)) return
   if (action === 'no-show' && !window.confirm('确认本餐段已经结束，且这份餐仍未领取？')) return
+  const path = endpoint.value
   acting.value = true
+  request?.abort()
   errorText.value = ''
+  pickupError.value = ''
   try {
     let options: RequestInit = { method: 'POST' }
     if (action === 'reject' || action === 'void') {
@@ -102,22 +155,38 @@ async function transition(action: Action) {
     } else if (action === 'no-show') {
       options = json('POST', { mealEnded: true })
     }
-    const updated = await api<Order>(`${endpoint}/${detail.value.order.id}/${action}`, options)
+    const updated = inlinePickup ? await confirmOrderPickup(order)
+      : await api<Order>(`${path}/${order.id}/${action}`, options)
+    if (!active || endpoint.value !== path) return
+    if (inlinePickup) pickupOpen.value = false
     reason.value = ''
-    await load(updated.id)
+    await load()
     ElMessage.success(action === 'ready' && updated.pickupNumber !== null
       ? `请叫 ${formatPickupNumber(updated.pickupNumber)} 号取餐`
       : actionMessage[action])
   } catch (error) {
+    if (!active || endpoint.value !== path) return
     if (error instanceof ApiError && error.status === 409) await load()
-    errorText.value = errorMessage(error, '订单更新失败，请重试。')
+    if (inlinePickup) pickupError.value = errorMessage(error, '确认交付失败，请重试。')
+    else errorText.value = errorMessage(error, '订单更新失败，请重试。')
   } finally {
     acting.value = false
+    if (refreshQueued) refreshInBackground()
   }
 }
 
+watch([endpoint, () => route.query.order], ([path], [previousPath]) => {
+  if (route.name !== 'orders' && route.name !== 'staff-orders') return
+  if (path !== previousPath) orders.value = []
+  selectOrder(null)
+  void load()
+})
 onMounted(() => load())
-onUnmounted(() => request?.abort())
+onUnmounted(() => {
+  active = false
+  request?.abort()
+})
+useOrderUpdates(() => endpoint.value, refreshInBackground)
 </script>
 
 <template>
@@ -127,14 +196,14 @@ onUnmounted(() => request?.abort())
       <h1>{{ staff ? '商家订单' : '我的订单' }}</h1>
       <p class="subheading">{{ staff ? '接单、备餐、叫号和交付。' : '查看取餐号、订单进度和操作记录。' }}</p>
     </div>
-    <el-button round :loading="loading" @click="load()">
+    <el-button round :loading="loading" :disabled="acting" @click="load()">
       <el-icon style="margin-right: .35rem"><Refresh /></el-icon>刷新订单
     </el-button>
   </section>
 
-  <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
+  <p v-if="errorText || readError" class="alert" role="alert">{{ errorText || readError }}</p>
   <p v-if="loading && !orders.length" class="muted" role="status">加载订单中…</p>
-  <el-empty v-else-if="!orders.length && !loading && !errorText" description="还没有订单" />
+  <el-empty v-else-if="!orders.length && !loading && !errorText && !readError" description="还没有订单" />
 
   <div v-if="orders.length" class="orders-layout">
     <section class="panel order-list-panel" aria-label="订单列表" :aria-busy="loading">
@@ -208,48 +277,40 @@ onUnmounted(() => request?.abort())
       </ul>
       <OrderPaymentSummary :order="detail.order" />
 
-      <div v-if="detail.order.status === 'PENDING' && staff" class="order-actions">
+      <div v-if="staff && stepIndex >= 0 && stepIndex < 3" class="order-actions">
         <div class="action-row">
-          <el-button type="primary" round :disabled="acting || loading" @click="transition('accept')">接单</el-button>
+          <el-button v-if="detail.order.status === 'PENDING'" type="primary" round :disabled="acting || loading"
+            @click="transition('accept')">接单</el-button>
+          <el-button v-else-if="detail.order.status === 'PREPARING'" type="primary" round :disabled="acting || loading"
+            @click="transition('ready')">备餐完成</el-button>
+          <el-button v-else type="primary" round :disabled="acting || loading" @click="openPickup">核验交付</el-button>
         </div>
-        <form class="action-form" @submit.prevent="transition('reject')">
-          <label class="field">
-            <span>拒单原因</span>
-            <el-input v-model="reason" maxlength="240" placeholder="请填写拒单原因" :disabled="acting || loading" />
-          </label>
-          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">拒单</el-button>
-        </form>
+        <details class="order-secondary">
+          <summary>{{ detail.order.status === 'PENDING' ? '拒单' : '其他操作' }}</summary>
+          <form v-if="detail.order.status === 'PENDING'" class="action-form" @submit.prevent="transition('reject')">
+            <label class="field">
+              <span>拒单原因</span>
+              <el-input v-model="reason" maxlength="240" placeholder="请填写拒单原因" :disabled="acting || loading" />
+            </label>
+            <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">拒单</el-button>
+          </form>
+          <template v-else>
+            <form class="action-form" @submit.prevent="transition('void')">
+              <label class="field">
+                <span>作废原因</span>
+                <el-input v-model="reason" maxlength="240" placeholder="请填写作废原因" :disabled="acting || loading" />
+              </label>
+              <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">作废订单</el-button>
+            </form>
+            <el-button v-if="detail.order.status === 'READY'" round :disabled="acting || loading"
+              @click="transition('no-show')">标记未取餐</el-button>
+          </template>
+        </details>
       </div>
       <div v-else-if="detail.order.status === 'PENDING'" class="order-actions">
         <div class="action-row">
           <el-button round :disabled="acting || loading" @click="transition('cancel')">取消订单</el-button>
         </div>
-      </div>
-      <div v-else-if="detail.order.status === 'PREPARING' && staff" class="order-actions">
-        <div class="action-row">
-          <el-button type="primary" round :disabled="acting || loading" @click="transition('ready')">备餐完成</el-button>
-        </div>
-        <form class="action-form" @submit.prevent="transition('void')">
-          <label class="field">
-            <span>作废原因</span>
-            <el-input v-model="reason" maxlength="240" placeholder="请填写作废原因" :disabled="acting || loading" />
-          </label>
-          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">作废订单</el-button>
-        </form>
-      </div>
-      <div v-else-if="detail.order.status === 'READY' && staff" class="order-actions">
-        <div class="action-row">
-          <el-button type="primary" round :disabled="acting || loading"
-            @click="router.push({ name: 'staff-pickup', query: { order: detail.order.id } })">前往取餐核验</el-button>
-          <el-button round :disabled="acting || loading" @click="transition('no-show')">标记未取餐</el-button>
-        </div>
-        <form class="action-form" @submit.prevent="transition('void')">
-          <label class="field">
-            <span>作废原因</span>
-            <el-input v-model="reason" maxlength="240" placeholder="请填写作废原因" :disabled="acting || loading" />
-          </label>
-          <el-button round :disabled="acting || loading || !reason.trim()" native-type="submit">作废订单</el-button>
-        </form>
       </div>
 
       <section v-if="detail.events?.length" class="order-events" aria-label="操作记录">
@@ -268,4 +329,35 @@ onUnmounted(() => request?.abort())
       </section>
     </section>
   </div>
+
+  <el-dialog v-if="pickupTarget" v-model="pickupOpen" title="核验交付" width="min(30rem, calc(100vw - 2rem))"
+    append-to-body align-center :close-on-click-modal="false" :close-on-press-escape="!acting" :show-close="!acting"
+    @closed="clearPickupTarget">
+    <p class="subheading">对照师生订单页上的订单号、取餐号和菜品。</p>
+    <p><strong>订单 #{{ pickupTarget.order.id }}</strong></p>
+    <p v-if="pickupTarget.order.pickupNumber !== null">取餐号 {{ formatPickupNumber(pickupTarget.order.pickupNumber) }} · {{ pickupTarget.order.pickupBizDate }}</p>
+    <p v-else>旧版取餐码 {{ pickupTarget.order.pickupCode }}</p>
+    <ul class="detail-lines">
+      <li v-for="item in pickupTarget.items" :key="item.dishId" class="detail-line">
+        <span class="detail-line__name">{{ item.dishName }}</span>
+        <span class="detail-line__qty">×{{ item.quantity }}</span>
+      </li>
+    </ul>
+    <OrderPaymentSummary :order="pickupTarget.order" />
+    <p v-if="pickupError || !pickupStillReady" class="alert" role="alert">
+      {{ pickupError || '订单状态已变化，请关闭弹窗后查看订单进度。' }}
+    </p>
+    <template #footer>
+      <el-button round :disabled="acting" @click="pickupOpen = false">取消</el-button>
+      <el-button type="primary" round :loading="acting" :disabled="!pickupStillReady" @click="transition('confirm-pickup')">
+        已核对并确认交付
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
+
+<style scoped>
+.order-secondary summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.order-secondary .action-form { margin-top: .65rem; }
+.order-secondary > .el-button { margin-top: .65rem; }
+</style>
