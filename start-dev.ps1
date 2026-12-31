@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch] $Configure, [switch] $InitializeAdmin)
+param([switch] $Configure, [switch] $InitializeAdmin, [switch] $OpenDemo)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') {
@@ -59,13 +59,28 @@ function Test-Listening([int] $Port) {
     }
 }
 
+function Invoke-WithBackendEnvironment([hashtable] $Variables, [scriptblock] $Action) {
+    $previous = @{}
+    try {
+        foreach ($name in $Variables.Keys) {
+            $previous[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $Variables[$name])
+        }
+        & $Action
+    } finally {
+        foreach ($name in $previous.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previous[$name])
+        }
+    }
+}
+
 if ($apiPort -notin 1..65535 -or $webPort -notin 1..65535 -or $apiPort -eq $webPort) {
     throw '前后端需要使用不同的有效端口。'
 }
-foreach ($port in @($apiPort, $webPort)) {
-    if (Test-Listening $port) {
-        throw "端口 $port 已被占用。请先停止已有服务，或设置 CANTEEN_API_PORT / CANTEEN_WEB_PORT。"
-    }
+$occupiedPort = @($apiPort, $webPort) | Where-Object { Test-Listening $_ } | Select-Object -First 1
+$initializeOnly = $InitializeAdmin -and ($null -ne $occupiedPort)
+if ($occupiedPort -and -not $initializeOnly) {
+    throw "端口 $occupiedPort 已被占用。请先停止已有服务，或设置 CANTEEN_API_PORT / CANTEEN_WEB_PORT。"
 }
 
 $dbFromEnvironment = $env:CANTEEN_DB_USERNAME -and (Test-Path Env:CANTEEN_DB_PASSWORD)
@@ -101,6 +116,49 @@ if ($settings) {
 if (-not $dbUrl) { $dbUrl = $defaultDbUrl }
 if ($demoEnabled -and -not $demoPassword) { $demoPassword = $defaultDemoPassword }
 
+$backendEnvironment = @{
+    CANTEEN_DB_URL = $dbUrl
+    CANTEEN_DB_USERNAME = $dbUser
+    CANTEEN_DB_PASSWORD = $dbPassword
+    CANTEEN_DEMO_DATA = $demoEnabled.ToString().ToLowerInvariant()
+    CANTEEN_DEMO_PASSWORD = $demoPassword
+}
+$maven = Join-Path $root 'mvnw.cmd'
+if ($InitializeAdmin) {
+    $campusAdminName = Read-Host '校级管理员账号（回车使用 campus-admin）'
+    if ([string]::IsNullOrWhiteSpace($campusAdminName)) { $campusAdminName = 'campus-admin' }
+    $campusAdminName = $campusAdminName.Trim()
+    if ($campusAdminName.Length -gt 64) { throw '校级管理员账号最多 64 个字符。' }
+    do {
+        $campusAdminCredential = [pscredential]::new($campusAdminName, (Read-Host '设置校级管理员密码（至少 12 个字符）' -AsSecureString))
+        $campusAdminPassword = $campusAdminCredential.GetNetworkCredential().Password
+        $validPassword = -not [string]::IsNullOrWhiteSpace($campusAdminPassword) -and
+            $campusAdminPassword.Length -ge 12 -and [Text.Encoding]::UTF8.GetByteCount($campusAdminPassword) -le 72
+        if (-not $validPassword) { Write-Host '密码至少需要 12 个字符，最多 72 个 UTF-8 字节，请重新输入。' }
+    } until ($validPassword)
+    $backendEnvironment.CANTEEN_ADMIN_USERNAME = $campusAdminName
+    $backendEnvironment.CANTEEN_ADMIN_PASSWORD = $campusAdminPassword
+}
+
+if ($initializeOnly) {
+    $backendEnvironment.CANTEEN_ADMIN_INITIALIZE_ONLY = 'true'
+    $backendEnvironment.CANTEEN_API_PORT = '0'
+    $backendEnvironment.CANTEEN_DEMO_DATA = 'false'
+    $backendEnvironment.CANTEEN_REDIS_ENABLED = 'false'
+    Write-Host '初始化校级管理员，现有前后端继续运行。'
+    Push-Location $root
+    try {
+        Invoke-WithBackendEnvironment $backendEnvironment {
+            & $maven -pl backend spring-boot:run
+            if ($LASTEXITCODE -ne 0) { throw '管理员初始化失败，请查看上方错误信息。' }
+        }
+    } finally {
+        Pop-Location
+    }
+    Write-Host "管理员初始化完成，账号 $campusAdminName。"
+    return
+}
+
 $npm = (Get-Command npm.cmd).Source
 if (-not (Test-Path -LiteralPath (Join-Path $frontend 'node_modules\vite\bin\vite.js'))) {
     Write-Host '首次安装 Vue 依赖...'
@@ -117,35 +175,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $frontend 'node_modules\vite\bin\vit
 $backend = $null
 $web = $null
 $client = $null
+$oldControlCMode = $null
 $taskkill = [IO.Path]::Combine($env:SystemRoot, 'System32', 'taskkill.exe')
 $oldApiPort = $env:CANTEEN_API_PORT
 try {
     $env:CANTEEN_API_PORT = [string]$apiPort
-    $backendEnvironment = @{
-        CANTEEN_DB_URL = $dbUrl
-        CANTEEN_DB_USERNAME = $dbUser
-        CANTEEN_DB_PASSWORD = $dbPassword
-        CANTEEN_DEMO_DATA = $demoEnabled.ToString().ToLowerInvariant()
-        CANTEEN_DEMO_PASSWORD = $demoPassword
-    }
-    if ($InitializeAdmin) {
-        $campusAdminName = Read-Host '校级管理员账号（回车使用 campus-admin）'
-        if ([string]::IsNullOrWhiteSpace($campusAdminName)) { $campusAdminName = 'campus-admin' }
-        $campusAdminCredential = [pscredential]::new($campusAdminName.Trim(), (Read-Host '设置校级管理员密码（至少 12 个字符）' -AsSecureString))
-        $backendEnvironment.CANTEEN_ADMIN_USERNAME = $campusAdminCredential.UserName
-        $backendEnvironment.CANTEEN_ADMIN_PASSWORD = $campusAdminCredential.GetNetworkCredential().Password
-    }
-    $originalEnvironment = @{}
-    foreach ($name in $backendEnvironment.Keys) {
-        $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
-        [Environment]::SetEnvironmentVariable($name, $backendEnvironment[$name])
-    }
-    try {
-        $backend = Start-Process -FilePath (Join-Path $root 'mvnw.cmd') -PassThru -WindowStyle Hidden -WorkingDirectory $root -ArgumentList @('-pl', 'backend', 'spring-boot:run') -RedirectStandardOutput (Join-Path $logDir 'backend.log') -RedirectStandardError (Join-Path $logDir 'backend-error.log')
-    } finally {
-        foreach ($name in $originalEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name])
-        }
+    $backend = Invoke-WithBackendEnvironment $backendEnvironment {
+        Start-Process -FilePath $maven -PassThru -WindowStyle Hidden -WorkingDirectory $root -ArgumentList @('-pl', 'backend', 'spring-boot:run') -RedirectStandardOutput (Join-Path $logDir 'backend.log') -RedirectStandardError (Join-Path $logDir 'backend-error.log')
     }
     $web = Start-Process -FilePath $npm -PassThru -WindowStyle Hidden -WorkingDirectory $frontend -ArgumentList @('run', 'dev', '--', '--port', $webPort) -RedirectStandardOutput (Join-Path $logDir 'frontend.log') -RedirectStandardError (Join-Path $logDir 'frontend-error.log')
 
@@ -170,12 +206,29 @@ try {
     }
     if (-not $ready) { throw "等待联调就绪超时。请查看 $logDir 下的日志。" }
 
-    Write-Host "已启动 $url"
     if ($demoEnabled) { Write-Host '师生账号 demo-diner，商家账号 demo-staff、demo-staff-2 至 demo-staff-12，使用各自初始化时的演示密码。' }
-    if ($InitializeAdmin) { Write-Host "校级管理入口 $url/admin，管理员账号 $($campusAdminCredential.UserName)。" }
-    Write-Host '按 Ctrl+C 停止前后端。'
+    if ($InitializeAdmin) { Write-Host "校级管理入口 $url/admin，管理员账号 $campusAdminName。" }
+    if ($OpenDemo) {
+        $demoOptions = @{ BaseUrl = $url }
+        if ($InitializeAdmin) { $demoOptions.AdminUsername = $campusAdminName }
+        & (Join-Path $root 'open-demo.ps1') @demoOptions
+    }
+    if (-not [Console]::IsInputRedirected) {
+        $controlCMode = [Console]::TreatControlCAsInput
+        [Console]::TreatControlCAsInput = $true
+        $oldControlCMode = $controlCMode
+    }
+    Write-Host "运行中 $url（后端端口 $apiPort，前端端口 $webPort）"
+    Write-Host '在此终端按 Ctrl+C 一键关闭前后端。'
     while (-not $backend.HasExited -and -not $web.HasExited) {
-        Start-Sleep -Seconds 1
+        if ($null -ne $oldControlCMode -and [Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if ($key.KeyChar -eq [char]3 -or
+                ($key.Key -eq [ConsoleKey]::C -and ($key.Modifiers -band [ConsoleModifiers]::Control))) {
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 200
     }
     throw "有一个服务已退出。请查看 $logDir 下的日志。"
 } finally {
@@ -195,9 +248,13 @@ try {
                     $stop.Dispose()
                 }
             } catch {
-                if (-not $child.HasExited) { Write-Warning "进程 $($child.Id) 未能自动停止。" }
+                if (-not $child.HasExited) { [Console]::Error.WriteLine("进程 $($child.Id) 未能自动停止。") }
             }
         }
     }
     [Environment]::SetEnvironmentVariable('CANTEEN_API_PORT', $oldApiPort)
+    if ($null -ne $oldControlCMode) { [Console]::TreatControlCAsInput = $oldControlCMode }
+    if (($backend -or $web) -and -not (Test-Listening $apiPort) -and -not (Test-Listening $webPort)) {
+        [Console]::WriteLine("前后端已关闭，端口 $apiPort 和 $webPort 已释放。")
+    }
 }

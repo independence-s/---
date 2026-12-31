@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '../api'
 import { signIn } from '../session'
 
 const router = useRouter()
-const username = ref('')
+const route = useRoute()
+const suggestedUsername = route.query.username
+const username = ref(typeof suggestedUsername === 'string' ? suggestedUsername.slice(0, 64) : '')
 const password = ref('')
 const errorText = ref('')
 const submitting = ref(false)

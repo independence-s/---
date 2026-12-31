@@ -7,6 +7,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class CanteenApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(CanteenApplication.class, args);
+        var context = SpringApplication.run(CanteenApplication.class, args);
+        if (context.getEnvironment().getProperty("canteen.admin.initialize-only", Boolean.class, false)) {
+            context.close();
+        }
     }
 }

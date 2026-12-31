@@ -30,13 +30,14 @@ router.beforeEach(async (to) => {
   const profilePage = to.name === 'profile'
   const adminPage = to.name === 'admin'
   if (!staffPage && !profilePage && !adminPage && to.name !== 'orders' && to.name !== 'wishes') return
+  const login = { name: 'login', query: { username: to.query.username } }
   try {
     const profile = await refreshSession()
-    if (!profile) return { name: 'login' }
+    if (!profile) return login
     const requiredRole = adminPage ? 'ADMIN' : staffPage ? 'STAFF' : 'DINER'
     if (!profilePage && profile.role !== requiredRole) return { name: 'catalog' }
   } catch {
-    return { name: 'login' }
+    return login
   }
 })
 
