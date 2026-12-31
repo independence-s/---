@@ -2,12 +2,12 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api, ApiError, errorMessage, json } from '../api'
 import DailyPrepPanel from '../components/DailyPrepPanel.vue'
-import { useWaitingDiners } from '../useWaitingDiners'
+import { useStallStatus } from '../useStallStatus'
 import { dishEmoji, dishPhoto, dishTone, formatPrice, saleLabel, type Dish, type Menu, type SaleStatus, type Stall } from '../catalog'
 
 const menu = ref<Menu | null>(null)
 const catalogRevision = ref(0)
-const waitingLabel = useWaitingDiners(() => menu.value ? [menu.value.stall] : [])
+const { waitingLabel } = useStallStatus(() => menu.value ? [menu.value.stall] : [])
 const errorText = ref('')
 const successText = ref('')
 const loading = ref(true)

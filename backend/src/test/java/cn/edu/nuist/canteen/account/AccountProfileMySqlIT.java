@@ -158,6 +158,71 @@ class AccountProfileMySqlIT {
     }
 
     @Test
+    void ordersRequireAnEnabledStaffAccountAndAnOpenStall() throws Exception {
+        String administrator = "availability-admin-" + UUID.randomUUID();
+        try (var application = startApplication("--canteen.admin.username=" + administrator,
+                "--canteen.admin.password=" + PASSWORD)) {
+            var jdbc = application.getBean(JdbcClient.class);
+            var hash = application.getBean(PasswordEncoder.class).encode(PASSWORD);
+            var json = application.getBean(ObjectMapper.class);
+            var base = URI.create("http://127.0.0.1:" + application.getEnvironment().getRequiredProperty("local.server.port"));
+            String name = "availability-" + UUID.randomUUID();
+            long canteen = insert(jdbc, "INSERT INTO canteens (name) VALUES (?)", name);
+            long stall = insert(jdbc, "INSERT INTO stalls (canteen_id, name) VALUES (?, ?)", canteen, name);
+            long dish = insert(jdbc, "INSERT INTO dishes (stall_id, name, price, sale_status) VALUES (?, '鸡腿饭', 12.50, 'AVAILABLE')", stall);
+            insert(jdbc, """
+                    INSERT INTO daily_menu_stock (dish_id, biz_date, sale_price, planned_stock, remaining_stock)
+                    VALUES (?, ?, 12.50, 3, 3)
+                    """, dish, BusinessDay.today());
+            String dinerName = "availability-diner-" + UUID.randomUUID();
+            insert(jdbc, "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'DINER')", dinerName, hash);
+
+            var admin = new Session(base, json);
+            var diner = new Session(base, json);
+            var staff = new Session(base, json);
+            admin.login(administrator);
+            diner.login(dinerName);
+            var submission = json.createObjectNode().put("stallId", stall).put("requestId", UUID.randomUUID().toString());
+            submission.putArray("items").addObject().put("dishId", dish).put("quantity", 1).put("expectedPrice", 12.50);
+            assertAcceptingOrders(diner, json, canteen, stall, false);
+            assertEquals(409, diner.json("POST", "/api/orders", submission).statusCode());
+
+            String staffSql = "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)";
+            String secondStaffName = "availability-staff-" + UUID.randomUUID();
+            long first = insert(jdbc, staffSql, "availability-first-" + UUID.randomUUID(), hash, stall);
+            long second = insert(jdbc, staffSql, secondStaffName, hash, stall);
+            String firstEnabled = "/api/admin/accounts/" + first + "/enabled";
+            String secondEnabled = "/api/admin/accounts/" + second + "/enabled";
+            var disabled = json.createObjectNode().put("enabled", false);
+            var enabled = json.createObjectNode().put("enabled", true);
+            assertEquals(204, admin.json("PATCH", firstEnabled, disabled).statusCode());
+            assertAcceptingOrders(diner, json, canteen, stall, true);
+            var created = diner.json("POST", "/api/orders", submission);
+            assertEquals(201, created.statusCode());
+
+            assertEquals(204, admin.json("PATCH", secondEnabled, disabled).statusCode());
+            assertAcceptingOrders(diner, json, canteen, stall, false);
+            var replay = diner.json("POST", "/api/orders", submission);
+            assertEquals(201, replay.statusCode());
+            assertEquals(json.readTree(created.body()), json.readTree(replay.body()));
+            submission.put("requestId", UUID.randomUUID().toString());
+            assertEquals(409, diner.json("POST", "/api/orders", submission).statusCode());
+
+            assertEquals(204, admin.json("PATCH", secondEnabled, enabled).statusCode());
+            assertAcceptingOrders(diner, json, canteen, stall, true);
+            assertEquals(201, diner.json("POST", "/api/orders", submission).statusCode());
+
+            staff.login(secondStaffName);
+            assertEquals(200, staff.json("PATCH", "/api/staff/stall", json.createObjectNode().put("acceptingOrders", false)).statusCode());
+            assertEquals(204, admin.json("PATCH", secondEnabled, disabled).statusCode());
+            assertEquals(204, admin.json("PATCH", secondEnabled, enabled).statusCode());
+            assertAcceptingOrders(diner, json, canteen, stall, false);
+            submission.put("requestId", UUID.randomUUID().toString());
+            assertEquals(409, diner.json("POST", "/api/orders", submission).statusCode());
+        }
+    }
+
+    @Test
     void archivedStallStopsNewBusinessAndKeepsOrderHistory() throws Exception {
         String administrator = "archive-admin-" + UUID.randomUUID();
         try (var application = startApplication("--canteen.admin.username=" + administrator,
@@ -249,6 +314,17 @@ class AccountProfileMySqlIT {
             if (value.equals(entry.get(key).asText())) return entry;
         }
         throw new AssertionError("Missing entry " + value);
+    }
+
+    private static void assertAcceptingOrders(Session session, ObjectMapper json, long canteen, long stall, boolean expected)
+            throws Exception {
+        var list = session.get("/api/catalog/canteens/" + canteen + "/stalls");
+        assertEquals(200, list.statusCode());
+        var listed = find(json.readTree(list.body()), "id", Long.toString(stall));
+        assertEquals(expected, listed.get("acceptingOrders").asBoolean());
+        var menu = session.get("/api/catalog/stalls/" + stall + "/menu");
+        assertEquals(200, menu.statusCode());
+        assertEquals(expected, json.readTree(menu.body()).get("stall").get("acceptingOrders").asBoolean());
     }
 
     private static final class Session {

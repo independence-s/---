@@ -1,12 +1,14 @@
-import { shallowRef, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { api } from './api'
 import type { Stall } from './catalog'
 
-export function useWaitingDiners(getStalls: () => Stall[]) {
-  const counts = shallowRef(new Map<number, number>())
+export function useStallStatus(getStalls: () => Stall[]) {
+  const live = shallowRef(new Map<number, Stall>())
+  const unavailable = ref(false)
 
   watch(getStalls, (stalls, _, onCleanup) => {
-    counts.value = new Map(stalls.map(stall => [stall.id, stall.waitingDiners]))
+    live.value = new Map(stalls.map(stall => [stall.id, stall]))
+    unavailable.value = false
     if (!stalls.length) return
 
     const canteenId = stalls[0].canteenId
@@ -20,10 +22,11 @@ export function useWaitingDiners(getStalls: () => Stall[]) {
       try {
         const latest = await api<Stall[]>(`/catalog/canteens/${canteenId}/stalls`, { signal })
         if (!signal.aborted) {
-          counts.value = new Map(latest.map(stall => [stall.id, stall.waitingDiners]))
+          live.value = new Map(latest.map(stall => [stall.id, stall]))
+          unavailable.value = false
         }
       } catch {
-        if (!signal.aborted) counts.value = new Map()
+        if (!signal.aborted) unavailable.value = true
       } finally {
         refreshing = false
       }
@@ -38,8 +41,13 @@ export function useWaitingDiners(getStalls: () => Stall[]) {
     })
   }, { immediate: true })
 
-  return (stallId: number) => {
-    const count = counts.value.get(stallId)
-    return count == null ? '等餐人数暂不可用' : `${count} 人等餐`
+  return {
+    waitingLabel(stallId: number) {
+      const count = unavailable.value ? undefined : live.value.get(stallId)?.waitingDiners
+      return count == null ? '等餐人数暂不可用' : `${count} 人等餐`
+    },
+    isAcceptingOrders(stallId: number) {
+      return live.value.get(stallId)?.acceptingOrders === true
+    },
   }
 }

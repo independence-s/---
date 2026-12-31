@@ -5,7 +5,7 @@ export type AccountRole = 'DINER' | 'STAFF' | 'ADMIN'
 
 export const accountRoleLabel: Record<AccountRole, string> = {
   DINER: '师生',
-  STAFF: '食堂工作人员',
+  STAFF: '商家账号',
   ADMIN: '校级管理员',
 }
 

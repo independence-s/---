@@ -46,6 +46,12 @@ interface AccountMapper {
     @Select("SELECT role FROM accounts WHERE id = #{id}")
     Account.Role findRole(long id);
 
+    @Select("""
+            SELECT s.archived_at IS NOT NULL FROM accounts a JOIN stalls s ON s.id = a.stall_id
+            WHERE a.id = #{id} FOR UPDATE OF s
+            """)
+    Boolean lockAndCheckArchivedStall(long id);
+
     @Update("""
             UPDATE accounts a LEFT JOIN stalls s ON s.id = a.stall_id
             SET a.enabled = #{enabled}, a.session_version = a.session_version + 1
@@ -53,12 +59,6 @@ interface AccountMapper {
               AND (#{enabled} = FALSE OR s.archived_at IS NULL)
             """)
     int changeEnabled(long id, boolean enabled);
-
-    @Select("""
-            SELECT EXISTS (SELECT 1 FROM accounts a JOIN stalls s ON s.id = a.stall_id
-                WHERE a.id = #{id} AND s.archived_at IS NOT NULL)
-            """)
-    boolean hasArchivedStall(long id);
 
     @Select("SELECT id, username, role, display_name, contact_info FROM accounts WHERE id = #{id}")
     AccountProfile findProfile(long id);

@@ -36,8 +36,9 @@ interface CatalogMapper {
     int deleteCanteen(long id);
 
     String STALL_COLUMNS = """
-            SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders
-            """;
+            SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name,
+                   (s.accepting_orders AND EXISTS (
+            """ + StallAvailability.ENABLED_STAFF + ")) AS accepting_orders";
     String STALL_TABLES = " FROM stalls s JOIN canteens c ON c.id = s.canteen_id ";
     String ACTIVE_STALL = "WHERE s.archived_at IS NULL ";
     String WAITING_STATUS = "status IN ('PENDING', 'PREPARING', 'READY')";

@@ -201,7 +201,7 @@ async function deleteCatalogEntry(kind: CatalogSection, item: Canteen | AdminSta
   }
 
   const label = kind === 'canteens' ? '食堂' : '档口'
-  const consequence = kind === 'stalls' ? '历史订单会保留，关联的店员账号将停用。' : '删除后无法撤销。'
+  const consequence = kind === 'stalls' ? '历史订单会保留，关联的商家账号将停用。' : '删除后无法撤销。'
   deleting.value = { kind, id: item.id }
   try {
     const confirmed = await ElMessageBox.confirm(`确认删除「${item.name}」？${consequence}`, `删除${label}`, {
@@ -226,7 +226,10 @@ async function toggleAccount(account: AccountRow) {
   if (changingAccount.value !== null || account.role === 'ADMIN') return
   if (account.enabled) {
     try {
-      await ElMessageBox.confirm('该账号当前登录的会话将失效。', '停用 ' + account.username, {
+      const prompt = account.role === 'STAFF'
+        ? '该账号的会话将失效。停用该档口最后一个启用的商家账号后，档口会暂停接单。'
+        : '该账号当前登录的会话将失效。'
+      await ElMessageBox.confirm(prompt, '停用 ' + account.username, {
         confirmButtonText: '确认停用', cancelButtonText: '取消', type: 'warning', closeOnClickModal: false,
       })
     } catch { return }
@@ -344,7 +347,7 @@ onMounted(load)
           <span>账号类型</span>
           <el-select v-model="editor.role" aria-label="账号类型" :disabled="saving">
             <el-option label="师生" value="DINER" />
-            <el-option label="店员" value="STAFF" />
+            <el-option label="商家账号" value="STAFF" />
           </el-select>
         </label>
         <label v-if="editor.role === 'STAFF'" class="field">

@@ -8,7 +8,7 @@ import { dishPhoto, formatPrice, saleLabel, type Canteen, type Menu, type Stall 
 import type { OrderDetail, PaymentMethod } from '../orders'
 import CheckoutDialog from '../components/CheckoutDialog.vue'
 import { user } from '../session'
-import { useWaitingDiners } from '../useWaitingDiners'
+import { useStallStatus } from '../useStallStatus'
 import defaultPhoto from '../assets/canteen-lunch.jpg'
 import zhongyuanPhoto from '../assets/zhongyuan.jpg'
 import xiyuanPhoto from '../assets/xiyuan.jpg'
@@ -22,7 +22,7 @@ const canteenPhotos = new Map([
 
 const canteens = ref<Canteen[]>([])
 const stalls = ref<Stall[]>([])
-const waitingLabel = useWaitingDiners(() => stalls.value)
+const { waitingLabel, isAcceptingOrders } = useStallStatus(() => stalls.value)
 const canteenId = ref<number | null>(null)
 const floorNumber = ref(1)
 const floors = computed(() => {
@@ -58,7 +58,8 @@ const total = computed(() => cart.value.reduce(
   (sum, item) => sum + Math.round(item.expectedPrice * 100) * item.quantity, 0,
 ) / 100)
 const cartCount = computed(() => cart.value.reduce((sum, item) => sum + item.quantity, 0))
-const canCheckout = computed(() => user.value?.role === 'DINER' && !!menu.value?.stall.acceptingOrders
+const acceptingOrders = computed(() => menu.value !== null && isAcceptingOrders(menu.value.stall.id))
+const canCheckout = computed(() => user.value?.role === 'DINER' && acceptingOrders.value
   && cart.value.length > 0 && !submitting.value)
 const filteredDishes = computed(() => {
   const term = keyword.value.trim().toLowerCase()
@@ -279,7 +280,7 @@ onUnmounted(() => activeRequest?.abort())
             <el-icon aria-hidden="true"><Shop /></el-icon>
             <span>
               {{ stall.name }}
-              <small class="window-waiting">{{ waitingLabel(stall.id) }}{{ stall.acceptingOrders ? '' : ' · 暂停接单' }}</small>
+              <small class="window-waiting">{{ waitingLabel(stall.id) }}{{ isAcceptingOrders(stall.id) ? '' : ' · 暂停接单' }}</small>
             </span>
           </button>
         </li>
@@ -298,7 +299,7 @@ onUnmounted(() => activeRequest?.abort())
             <div class="menu-toolbar">
               <div class="menu-title-group">
                 <h3>{{ menu.stall.name }}</h3>
-                <span v-if="!menu.stall.acceptingOrders" class="sale-badge">暂停接单</span>
+                <span v-if="!acceptingOrders" class="sale-badge">暂停接单</span>
               </div>
               <el-input v-model="keyword" placeholder="搜索菜品" clearable aria-label="搜索菜品">
                 <template #prefix><el-icon aria-hidden="true"><Search /></el-icon></template>
@@ -317,7 +318,7 @@ onUnmounted(() => activeRequest?.abort())
                   <div class="meal-actions">
                     <strong class="meal-price">{{ formatPrice(dish.price) }}</strong>
                     <span v-if="dish.saleStatus !== 'AVAILABLE'" class="sale-badge">{{ saleLabel[dish.saleStatus] }}</span>
-                    <div v-else-if="user?.role === 'DINER' && menu.stall.acceptingOrders" class="meal-quantity">
+                    <div v-else-if="user?.role === 'DINER' && acceptingOrders" class="meal-quantity">
                       <button
                         v-if="quantities[dish.id]"
                         type="button"
@@ -395,7 +396,7 @@ onUnmounted(() => activeRequest?.abort())
       :total="total"
       :submitting="submitting"
       :can-submit="canCheckout"
-      :error-text="orderError"
+      :error-text="orderError || (!acceptingOrders ? '商家已暂停接单。' : '')"
       @confirm="submitOrder"
     />
   </section>

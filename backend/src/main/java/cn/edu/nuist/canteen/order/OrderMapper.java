@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import cn.edu.nuist.canteen.catalog.StallAvailability;
 import cn.edu.nuist.canteen.order.Orders.DishQuote;
 import cn.edu.nuist.canteen.order.Orders.Line;
 import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
@@ -31,7 +32,9 @@ interface OrderMapper {
     @Select("SELECT id FROM accounts WHERE id = #{dinerId} FOR UPDATE")
     Long lockDiner(long dinerId);
 
-    @Select("SELECT accepting_orders FROM stalls WHERE id = #{stallId} AND archived_at IS NULL FOR SHARE")
+    // Read the staff status under the stall lock, including changes after an earlier snapshot read.
+    @Select("SELECT s.accepting_orders AND EXISTS (" + StallAvailability.ENABLED_STAFF + "FOR SHARE)"
+            + " FROM stalls s WHERE s.id = #{stallId} AND s.archived_at IS NULL FOR SHARE OF s")
     Boolean lockStall(long stallId);
 
     String REQUESTED_DISHES = """

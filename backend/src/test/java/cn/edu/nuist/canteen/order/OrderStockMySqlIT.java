@@ -153,6 +153,7 @@ class OrderStockMySqlIT {
             synchronizeBeforeQuery(application, "lockAvailableDishes");
 
             var dish = insertDish(jdbc, 1);
+            insertStaff(jdbc, dish.stallId());
             long firstDiner = insertDiner(jdbc);
             long secondDiner = insertDiner(jdbc);
             var results = runConcurrently(
@@ -173,6 +174,7 @@ class OrderStockMySqlIT {
             synchronizeBeforeQuery(application, "lockDiner");
 
             var dish = insertDish(jdbc, 2);
+            insertStaff(jdbc, dish.stallId());
             long diner = insertDiner(jdbc);
             var requestId = UUID.randomUUID();
             var request = new Submission(dish.stallId(), requestId, List.of(dish.line()), PaymentMethod.SIMULATED);
@@ -202,6 +204,8 @@ class OrderStockMySqlIT {
             var dish = insertDish(jdbc, 8);
             long stall = dish.stallId();
             var otherDish = insertDish(jdbc, 8);
+            insertStaff(jdbc, stall);
+            insertStaff(jdbc, otherDish.stallId());
             jdbc.sql("UPDATE daily_menu_stock SET planned_stock = NULL, remaining_stock = NULL WHERE dish_id = ?")
                     .param(dish.line().dishId()).update();
             jdbc.sql("INSERT INTO stall_pickup_sequences (stall_id, biz_date, last_number) VALUES (?, ?, 9)")
@@ -377,6 +381,11 @@ class OrderStockMySqlIT {
     private static int remaining(JdbcClient jdbc, long stockId) {
         return jdbc.sql("SELECT remaining_stock FROM daily_menu_stock WHERE id = ?").param(stockId)
                 .query(Integer.class).single();
+    }
+
+    private static void insertStaff(JdbcClient jdbc, long stallId) {
+        insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                "stock-staff-" + UUID.randomUUID(), "unused", stallId);
     }
 
     private static <T> ConcurrentResults<T> runConcurrently(Callable<T> firstCall, Callable<T> secondCall)

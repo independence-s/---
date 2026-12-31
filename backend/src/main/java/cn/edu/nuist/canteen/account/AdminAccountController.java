@@ -55,7 +55,7 @@ class AdminAccountController {
         boolean existingStall = input.stallId() != null;
         boolean newStall = input.newStall() != null;
         if (input.role() == Role.STAFF ? existingStall == newStall : existingStall || newStall) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "店员账号须选择一个现有档口或新建档口，师生账号无需档口");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "商家账号须选择一个现有档口或新建档口，师生账号无需档口");
         }
         if (!Account.validInitialPassword(input.password())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "初始密码至少 12 个字符，最多 72 个 UTF-8 字节");
@@ -74,15 +74,20 @@ class AdminAccountController {
 
     @PatchMapping("/{id}/enabled")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void changeEnabled(@PathVariable long id, @Valid @RequestBody EnabledInput input) {
+    @Transactional
+    public void changeEnabled(@PathVariable long id, @Valid @RequestBody EnabledInput input) {
         Role role = accounts.findRole(id);
         if (role == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "账号不存在");
         if (role == Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "此处仅维护师生和商家账号");
         }
-        if (accounts.changeEnabled(id, input.enabled()) == 0 && input.enabled() && accounts.hasArchivedStall(id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "该账号关联的商家已删除，无法恢复使用。");
+        if (role == Role.STAFF) {
+            boolean archived = Boolean.TRUE.equals(accounts.lockAndCheckArchivedStall(id));
+            if (archived && input.enabled()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "该账号关联的商家已删除，无法恢复使用。");
+            }
         }
+        accounts.changeEnabled(id, input.enabled());
     }
 
     record AccountInput(@NotBlank @Size(max = 64) String username, @NotBlank @Size(max = 72) String password,
