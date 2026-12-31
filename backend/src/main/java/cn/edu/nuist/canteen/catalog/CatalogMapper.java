@@ -63,12 +63,6 @@ interface CatalogMapper {
     @Update("UPDATE stalls SET archived_at = CURRENT_TIMESTAMP(6), accepting_orders = FALSE WHERE id = #{stallId}")
     void archiveStall(long stallId);
 
-    @Insert("""
-            INSERT INTO stalls (canteen_id, name, floor_number)
-            SELECT id, #{name}, #{floorNumber} FROM canteens WHERE id = #{canteenId}
-            """)
-    int insertStall(long canteenId, String name, int floorNumber);
-
     @Update("""
             UPDATE stalls s JOIN canteens c ON c.id = #{canteenId}
             SET s.canteen_id = c.id, s.name = #{name}, s.floor_number = #{floorNumber}

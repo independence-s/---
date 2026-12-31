@@ -4,6 +4,8 @@ import java.util.List;
 
 import cn.edu.nuist.canteen.account.Account.Role;
 import cn.edu.nuist.canteen.account.AccountMapper.ManagedAccount;
+import cn.edu.nuist.canteen.catalog.StallRegistration;
+import cn.edu.nuist.canteen.catalog.StallRegistration.StallInput;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,10 +32,12 @@ class AdminAccountController {
 
     private final AccountMapper accounts;
     private final PasswordEncoder encoder;
+    private final StallRegistration stalls;
 
-    AdminAccountController(AccountMapper accounts, PasswordEncoder encoder) {
+    AdminAccountController(AccountMapper accounts, PasswordEncoder encoder, StallRegistration stalls) {
         this.accounts = accounts;
         this.encoder = encoder;
+        this.stalls = stalls;
     }
 
     @GetMapping
@@ -42,18 +47,24 @@ class AdminAccountController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    void create(@Valid @RequestBody AccountInput input) {
+    @Transactional
+    public void create(@Valid @RequestBody AccountInput input) {
         if (input.role() == Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "管理台可以开通师生和商家账号");
         }
-        if ((input.role() == Role.STAFF) != (input.stallId() != null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "商家账号必须绑定商家，师生账号无需绑定");
+        boolean existingStall = input.stallId() != null;
+        boolean newStall = input.newStall() != null;
+        if (input.role() == Role.STAFF ? existingStall == newStall : existingStall || newStall) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "店员账号须选择一个现有档口或新建档口，师生账号无需档口");
         }
         if (!Account.validInitialPassword(input.password())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "初始密码至少 12 个字符，最多 72 个 UTF-8 字节");
         }
         try {
-            if (accounts.insert(input.username(), encoder.encode(input.password()), input.role(), input.stallId()) == 0) {
+            String passwordHash = encoder.encode(input.password());
+            Long stallId = input.stallId();
+            if (newStall) stallId = stalls.create(input.newStall());
+            if (accounts.insert(input.username(), passwordHash, input.role(), stallId) == 0) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
             }
         } catch (DuplicateKeyException duplicate) {
@@ -75,7 +86,7 @@ class AdminAccountController {
     }
 
     record AccountInput(@NotBlank @Size(max = 64) String username, @NotBlank @Size(max = 72) String password,
-                        @NotNull Role role, @Positive Long stallId) {
+                        @NotNull Role role, @Positive Long stallId, @Valid StallInput newStall) {
         AccountInput {
             if (username != null) username = username.strip();
         }

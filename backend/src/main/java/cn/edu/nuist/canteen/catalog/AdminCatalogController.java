@@ -4,11 +4,9 @@ import java.util.List;
 
 import cn.edu.nuist.canteen.catalog.Catalog.Canteen;
 import cn.edu.nuist.canteen.catalog.Catalog.StallInfo;
+import cn.edu.nuist.canteen.catalog.StallRegistration.StallInput;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,9 +28,11 @@ import org.springframework.web.server.ResponseStatusException;
 class AdminCatalogController {
 
     private final CatalogMapper catalog;
+    private final StallRegistration stalls;
 
-    AdminCatalogController(CatalogMapper catalog) {
+    AdminCatalogController(CatalogMapper catalog, StallRegistration stalls) {
         this.catalog = catalog;
+        this.stalls = stalls;
     }
 
     @GetMapping
@@ -70,9 +70,7 @@ class AdminCatalogController {
     @PostMapping("/stalls")
     @ResponseStatus(HttpStatus.CREATED)
     void createStall(@Valid @RequestBody StallInput input) {
-        if (catalog.insertStall(input.canteenId(), input.name(), input.floorNumber()) == 0) {
-            throw notFound("食堂不存在");
-        }
+        stalls.create(input);
     }
 
     @PutMapping("/stalls/{id}")
@@ -105,13 +103,6 @@ class AdminCatalogController {
 
     record CanteenInput(@NotBlank @Size(max = 80) String name) {
         CanteenInput {
-            if (name != null) name = name.strip();
-        }
-    }
-
-    record StallInput(@NotNull @Positive Long canteenId, @NotBlank @Size(max = 80) String name,
-                      @NotNull @Positive @Max(32767) Integer floorNumber) {
-        StallInput {
             if (name != null) name = name.strip();
         }
     }

@@ -139,6 +139,21 @@ class AccountProfileMySqlIT {
             var movedMenu = mapper.readTree(staff.get("/api/staff/stall").body());
             assertEquals(stall, movedMenu.get("stall").get("id").asLong());
             assertEquals(destination, movedMenu.get("stall").get("canteenId").asLong());
+
+            String newUsername = "combined-staff-" + UUID.randomUUID();
+            var combined = mapper.createObjectNode().put("username", newUsername).put("password", PASSWORD).put("role", "STAFF");
+            var newStall = combined.putObject("newStall").put("canteenId", destination).put("name", "新档口").put("floorNumber", 4);
+            assertEquals(201, admin.json("POST", "/api/admin/accounts", combined).statusCode());
+            var newStaff = new Session(base, mapper);
+            newStaff.login(newUsername);
+            var registered = mapper.readTree(newStaff.get("/api/staff/stall").body()).get("stall");
+            assertEquals("新档口", registered.get("name").asText());
+            assertEquals(4, registered.get("floorNumber").asInt());
+
+            newStall.put("name", "重复账号不应留下档口");
+            assertEquals(409, admin.json("POST", "/api/admin/accounts", combined).statusCode());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM stalls WHERE canteen_id = ? AND name = ?")
+                    .params(destination, "重复账号不应留下档口").query(Integer.class).single());
         }
     }
 
