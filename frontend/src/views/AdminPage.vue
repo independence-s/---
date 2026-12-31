@@ -308,19 +308,22 @@ onMounted(load)
             <strong>{{ stall.name }}</strong>
             <span class="admin-meta">{{ stall.canteenName }} · {{ stall.floorNumber }} 楼 · {{ stall.acceptingOrders ? '可接单' : '暂停接单' }}</span>
           </div>
-          <div class="admin-row-actions">
+          <div class="admin-row-actions admin-account-actions">
             <template v-if="account">
               <el-tag :type="account.enabled ? 'success' : 'info'">{{ account.stallArchived ? '档口已删除' : account.enabled ? '启用' : '停用' }}</el-tag>
-              <el-button v-if="account.role !== 'ADMIN' && !account.stallArchived" round size="small" :loading="changingAccount === account.id"
+              <el-button v-if="account.role !== 'ADMIN' && !account.stallArchived" class="admin-account-control"
+                round size="small" :loading="changingAccount === account.id"
                 :disabled="loading || changingAccount !== null || deleting !== null" @click="toggleAccount(account)">
                 {{ account.enabled ? '停用账号' : '恢复账号' }}
               </el-button>
             </template>
             <template v-else-if="stall">
               <el-tag type="info">未开通账号</el-tag>
-              <el-button round size="small" :disabled="loading || deleting !== null" @click="openAccount(stall)">开通账号</el-button>
+              <el-button class="admin-account-control" round size="small" :disabled="loading || deleting !== null"
+                @click="openAccount(stall)">开通账号</el-button>
             </template>
-            <el-button v-if="stall" round size="small" :disabled="loading || deleting !== null" @click="editStall(stall)">编辑档口</el-button>
+            <el-button v-if="stall" class="admin-stall-control" round size="small" :disabled="loading || deleting !== null"
+              @click="editStall(stall)">编辑档口</el-button>
           </div>
         </li>
       </ul>
@@ -401,13 +404,30 @@ onMounted(load)
 .admin-nav button[aria-pressed='true'] { border-color: #e8c8bc; background: var(--brand-soft); color: var(--brand-strong); }
 .admin-button-icon { margin-right: .35rem; }
 .admin-list-heading { flex-wrap: wrap; }
+.admin-panel { container-type: inline-size; }
 .admin-list { list-style: none; display: grid; margin: .7rem 0 0; padding: 0; }
-.admin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; min-height: 3.1rem; padding: .65rem 0; border-bottom: 1px solid var(--line); }
+.admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .35rem .75rem;
+  min-height: 3.1rem;
+  padding: .65rem 0;
+  border-bottom: 1px solid var(--line);
+}
 .admin-row-content { display: grid; gap: .25rem; min-width: 0; }
 .admin-row strong, .admin-meta { overflow-wrap: anywhere; }
 .admin-meta { color: var(--muted); font-size: .83rem; }
 .admin-row-actions, .admin-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.admin-row-actions :deep(.el-button + .el-button) { margin-left: 0; }
+.admin-account-actions { display: grid; grid-template-columns: 5.25rem repeat(2, 5.5rem); justify-items: end; }
+.admin-account-control { grid-column: 2; }
+.admin-stall-control { grid-column: 3; }
 .admin-pagination { justify-content: flex-end; margin-top: .8rem; }
+@container (max-width: 27rem) {
+  .admin-row { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+  .admin-account-actions { display: flex; }
+}
 @media (max-width: 740px) {
   .admin-layout { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .admin-nav { display: flex; flex-wrap: wrap; }
