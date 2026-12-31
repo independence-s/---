@@ -44,7 +44,8 @@ const stepIndex = computed(() => {
   const status = detail.value?.order.status
   if (status === 'PENDING' || status === 'PREPARING') return 0
   if (status === 'READY') return 1
-  if (status === 'COMPLETED') return 2
+  // Element Plus marks only the steps before the active index as finished.
+  if (status === 'COMPLETED') return 3
   return -1
 })
 

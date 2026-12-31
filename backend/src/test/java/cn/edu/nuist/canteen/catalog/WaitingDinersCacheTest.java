@@ -21,7 +21,7 @@ class WaitingDinersCacheTest {
     private final CatalogMapper catalog = mock(CatalogMapper.class);
     private final RedisClient redis = mock(RedisClient.class);
     private final WaitingDinersCache cache = new WaitingDinersCache(redis, catalog, "test");
-    private static final String KEY = "test:waiting:v1:";
+    private static final String KEY = "test:waiting:v2:";
 
     @Test
     void missingShopsDoNotCreateCacheEntries() {

@@ -142,7 +142,6 @@ class OrderService {
             throw conflict("订单状态已变化，请刷新后查看");
         }
         recordTransition(orderId, stallId, actorId, current.status(), Status.READY, null);
-        events.publishEvent(new WaitingDinersChanged(stallId));
         return orders.findStallOrder(orderId, stallId);
     }
 
@@ -161,6 +160,7 @@ class OrderService {
         }
         releaseStock(orderId);
         recordTransition(orderId, stallId, actorId, Status.READY, Status.NO_SHOW, null);
+        events.publishEvent(new WaitingDinersChanged(stallId));
         return orders.findStallOrder(orderId, stallId);
     }
 
@@ -179,9 +179,7 @@ class OrderService {
         }
         releaseStock(orderId);
         recordTransition(orderId, stallId, actorId, current.status(), Status.VOIDED, reason);
-        if (current.status() == Status.PREPARING) {
-            events.publishEvent(new WaitingDinersChanged(stallId));
-        }
+        events.publishEvent(new WaitingDinersChanged(stallId));
         return orders.findStallOrder(orderId, stallId);
     }
 
@@ -217,6 +215,7 @@ class OrderService {
             throw conflict("取餐信息与此订单不匹配，请重新核验");
         }
         recordTransition(orderId, stallId, actorId, Status.READY, Status.COMPLETED, null);
+        events.publishEvent(new WaitingDinersChanged(stallId));
         return order;
     }
 

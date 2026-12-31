@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.edu.nuist.canteen.catalog.BusinessDay;
 import cn.edu.nuist.canteen.order.Orders.PaymentMethod;
+import cn.edu.nuist.canteen.order.Orders.PickupConfirmation;
 import cn.edu.nuist.canteen.order.Orders.RequestedLine;
 import cn.edu.nuist.canteen.order.Orders.Submission;
 
@@ -110,6 +111,37 @@ class OrderStockMySqlIT {
                 assertNull(otherDinerStream.next(1));
                 assertNull(otherStaffStream.next(1));
             }
+        }
+    }
+
+    @Test
+    void waitingCountIncludesReadyOrdersUntilTheDinersLastPickup() throws Exception {
+        try (var application = startApplication()) {
+            var jdbc = application.getBean(JdbcClient.class);
+            var orders = application.getBean(OrderService.class);
+            var json = application.getBean(ObjectMapper.class);
+            var dish = insertDish(jdbc, 2);
+            long stall = dish.stallId();
+            long diner = insertDiner(jdbc);
+            long staff = insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                    "waiting-staff-" + UUID.randomUUID(), "unused", stall);
+            int port = application.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+            var catalog = new StaffSession(URI.create("http://127.0.0.1:" + port), json);
+            assertEquals(0, catalog.waitingDiners(stall));
+
+            var first = orders.submit(diner, new Submission(stall, UUID.randomUUID(), List.of(dish.line()))).order();
+            assertEquals(1, catalog.waitingDiners(stall));
+            var second = orders.submit(diner, new Submission(stall, UUID.randomUUID(), List.of(dish.line()))).order();
+            orders.markReady(first.id(), staff, stall);
+            orders.markReady(second.id(), staff, stall);
+            assertEquals(1, catalog.waitingDiners(stall));
+
+            orders.confirmPickup(first.id(), stall, staff,
+                    new PickupConfirmation(null, first.pickupBizDate(), first.pickupNumber(), true));
+            assertEquals(1, catalog.waitingDiners(stall));
+            orders.confirmPickup(second.id(), stall, staff,
+                    new PickupConfirmation(null, second.pickupBizDate(), second.pickupNumber(), true));
+            assertEquals(0, catalog.waitingDiners(stall));
         }
     }
 
@@ -433,6 +465,12 @@ class OrderStockMySqlIT {
 
         private HttpResponse<String> get(String path) throws Exception {
             return client.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private int waitingDiners(long stallId) throws Exception {
+            var response = get("/api/catalog/stalls/" + stallId + "/menu");
+            assertEquals(200, response.statusCode());
+            return json.readTree(response.body()).get("stall").get("waitingDiners").asInt();
         }
 
         private void login(String username, String password) throws Exception {

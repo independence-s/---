@@ -51,7 +51,7 @@ class WaitingDinersCache {
     WaitingDinersCache(RedisClient redis, CatalogMapper catalog, @Value("${canteen.redis.prefix}") String prefix) {
         this.redis = redis;
         this.catalog = catalog;
-        this.prefix = prefix + ":waiting:v1:";
+        this.prefix = prefix + ":waiting:v2:";
     }
 
     Map<Long, Long> counts(List<Long> ids) {

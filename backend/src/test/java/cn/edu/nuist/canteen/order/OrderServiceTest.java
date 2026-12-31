@@ -187,7 +187,7 @@ class OrderServiceTest {
         assertEquals(originalDate, result.pickupBizDate());
         verify(mapper, never()).incrementPickupNumber(anyLong(), any());
         verify(mapper).recordState(7L, 2L, Status.PREPARING, Status.READY, null);
-        verify(events).publishEvent(new WaitingDinersChanged(10L));
+        verify(events, never()).publishEvent(new WaitingDinersChanged(10L));
     }
 
     @Test
@@ -225,6 +225,7 @@ class OrderServiceTest {
 
         assertEquals(Status.COMPLETED, result.status());
         verify(mapper).recordState(7L, 2L, Status.READY, Status.COMPLETED, null);
+        verify(events).publishEvent(new WaitingDinersChanged(10L));
     }
 
     @Test
@@ -248,7 +249,7 @@ class OrderServiceTest {
 
     @Test
     void voidOrderRecordsReason() {
-        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.READY));
         when(mapper.voidOrder(7L, 10L, "设备故障")).thenReturn(1);
         when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.VOIDED));
 
@@ -256,7 +257,8 @@ class OrderServiceTest {
 
         assertEquals(Status.VOIDED, result.status());
         verify(mapper).releaseStock(7L);
-        verify(mapper).recordState(7L, 2L, Status.PREPARING, Status.VOIDED, "设备故障");
+        verify(mapper).recordState(7L, 2L, Status.READY, Status.VOIDED, "设备故障");
+        verify(events).publishEvent(new WaitingDinersChanged(10L));
     }
 
     @Test
@@ -270,5 +272,6 @@ class OrderServiceTest {
         assertEquals(Status.NO_SHOW, result.status());
         verify(mapper).releaseStock(7L);
         verify(mapper).recordState(7L, 2L, Status.READY, Status.NO_SHOW, null);
+        verify(events).publishEvent(new WaitingDinersChanged(10L));
     }
 }

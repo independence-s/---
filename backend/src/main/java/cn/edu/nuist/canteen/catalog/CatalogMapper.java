@@ -40,7 +40,7 @@ interface CatalogMapper {
             """;
     String STALL_TABLES = " FROM stalls s JOIN canteens c ON c.id = s.canteen_id ";
     String ACTIVE_STALL = "WHERE s.archived_at IS NULL ";
-    String WAITING_STATUS = "status IN ('PENDING', 'PREPARING')";
+    String WAITING_STATUS = "status IN ('PENDING', 'PREPARING', 'READY')";
 
     @Select(STALL_COLUMNS + STALL_TABLES + ACTIVE_STALL + "AND s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
     List<StallInfo> findStalls(long canteenId);
