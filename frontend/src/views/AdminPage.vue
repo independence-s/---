@@ -6,7 +6,8 @@ import { api, ApiError, errorMessage, json } from '../api'
 import type { Canteen, Stall } from '../catalog'
 import { accountRoleLabel, type AccountRole } from '../session'
 
-type Section = 'canteens' | 'stalls' | 'accounts'
+type CatalogSection = 'canteens' | 'stalls'
+type Section = CatalogSection | 'accounts'
 type AdminStall = Omit<Stall, 'waitingDiners'>
 
 interface AccountRow {
@@ -17,6 +18,7 @@ interface AccountRow {
   stallName: string | null
   canteenName: string | null
   floorNumber: number | null
+  stallArchived: boolean
 }
 
 type Editor =
@@ -42,7 +44,7 @@ const selection = computed(() => sections.find(item => item.key === section.valu
 const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
-const deletingCanteen = ref<number | null>(null)
+const deleting = ref<{ kind: CatalogSection; id: number } | null>(null)
 const changingAccount = ref<number | null>(null)
 const editor = ref<Editor | null>(null)
 const editorOpen = ref(false)
@@ -154,28 +156,31 @@ async function save() {
   }
 }
 
-async function deleteCanteen(canteen: Canteen) {
-  if (loading.value || deletingCanteen.value !== null) return
-  if (stalls.value.some(stall => stall.canteenId === canteen.id)) {
+async function deleteCatalogEntry(kind: CatalogSection, item: Canteen | AdminStall) {
+  if (loading.value || deleting.value !== null) return
+  if (kind === 'canteens' && stalls.value.some(stall => stall.canteenId === item.id)) {
     ElMessage.warning('请先在「商家」中将该食堂的商家迁移到其他食堂。')
     return
   }
 
-  deletingCanteen.value = canteen.id
+  const label = kind === 'canteens' ? '食堂' : '商家'
+  const consequence = kind === 'stalls' ? '历史订单会保留，关联的商家账号将停用。' : '删除后无法撤销。'
+  deleting.value = { kind, id: item.id }
   try {
-    const confirmed = await ElMessageBox.confirm(`确认删除「${canteen.name}」？删除后无法撤销。`, '删除食堂', {
+    const confirmed = await ElMessageBox.confirm(`确认删除「${item.name}」？${consequence}`, `删除${label}`, {
       confirmButtonText: '确认删除', cancelButtonText: '取消', type: 'warning', closeOnClickModal: false,
     }).catch(() => false)
     if (!confirmed) return
 
-    await api('/admin/catalog/canteens/' + canteen.id, { method: 'DELETE' })
-    canteens.value = canteens.value.filter(item => item.id !== canteen.id)
-    ElMessage.success('食堂已删除。')
+    await api(`/admin/catalog/${kind}/${item.id}`, { method: 'DELETE' })
+    if (kind === 'canteens') canteens.value = canteens.value.filter(canteen => canteen.id !== item.id)
+    else stalls.value = stalls.value.filter(stall => stall.id !== item.id)
+    ElMessage.success(`${label}已删除。`)
     await load()
   } catch (error) {
-    ElMessage.error(errorMessage(error, '食堂删除失败，请重试。'))
+    ElMessage.error(errorMessage(error, `${label}删除失败，请重试。`))
   } finally {
-    deletingCanteen.value = null
+    deleting.value = null
   }
 }
 
@@ -210,7 +215,7 @@ onMounted(load)
 <template>
   <section class="page-heading">
     <h1>校级管理</h1>
-    <el-button round :loading="loading" :disabled="deletingCanteen !== null" @click="load">
+    <el-button round :loading="loading" :disabled="deleting !== null" @click="load">
       <el-icon class="admin-button-icon" aria-hidden="true"><Refresh /></el-icon>刷新
     </el-button>
   </section>
@@ -228,7 +233,7 @@ onMounted(load)
     <section class="panel admin-panel" aria-labelledby="admin-list-title" :aria-busy="loading">
       <div class="panel-heading admin-list-heading">
         <h2 id="admin-list-title">{{ selection.label }}管理</h2>
-        <el-button type="primary" round :disabled="loading || deletingCanteen !== null || !!loadError || (section === 'stalls' && !canteens.length)"
+        <el-button type="primary" round :disabled="loading || deleting !== null || !!loadError || (section === 'stalls' && !canteens.length)"
           @click="openCreate">
           <el-icon class="admin-button-icon" aria-hidden="true"><Plus /></el-icon>{{ selection.action }}
         </el-button>
@@ -243,10 +248,10 @@ onMounted(load)
         <li v-for="item in matchingCanteens.slice(offset, offset + pageSize)" :key="item.id" class="admin-row">
           <strong>{{ item.name }}</strong>
           <div class="admin-row-actions">
-            <el-button round size="small" :disabled="loading || deletingCanteen !== null"
+            <el-button round size="small" :disabled="loading || deleting !== null"
               @click="openEditor({ kind: 'canteens', id: item.id, name: item.name })">编辑食堂</el-button>
-            <el-button type="danger" plain round size="small" :loading="deletingCanteen === item.id"
-              :disabled="loading || deletingCanteen !== null" @click="deleteCanteen(item)">删除食堂</el-button>
+            <el-button type="danger" plain round size="small" :loading="deleting?.kind === 'canteens' && deleting.id === item.id"
+              :disabled="loading || deleting !== null" @click="deleteCatalogEntry('canteens', item)">删除食堂</el-button>
           </div>
         </li>
       </ul>
@@ -256,10 +261,14 @@ onMounted(load)
             <strong>{{ item.name }}</strong>
             <span class="admin-meta">{{ item.canteenName }} · {{ item.floorNumber }} 楼 · {{ item.acceptingOrders ? '可接单' : '暂停接单' }}</span>
           </div>
-          <el-button round size="small" :disabled="loading"
-            @click="openEditor({ kind: 'stalls', id: item.id, name: item.name, canteenId: item.canteenId, floorNumber: item.floorNumber })">
-            编辑商家
-          </el-button>
+          <div class="admin-row-actions">
+            <el-button round size="small" :disabled="loading || deleting !== null"
+              @click="openEditor({ kind: 'stalls', id: item.id, name: item.name, canteenId: item.canteenId, floorNumber: item.floorNumber })">
+              编辑商家
+            </el-button>
+            <el-button type="danger" plain round size="small" :loading="deleting?.kind === 'stalls' && deleting.id === item.id"
+              :disabled="loading || deleting !== null" @click="deleteCatalogEntry('stalls', item)">删除商家</el-button>
+          </div>
         </li>
       </ul>
       <ul v-else class="admin-list">
@@ -270,8 +279,8 @@ onMounted(load)
               · {{ account.canteenName }} · {{ account.floorNumber }} 楼 · {{ account.stallName }}</template></span>
           </div>
           <div class="admin-row-actions">
-            <el-tag :type="account.enabled ? 'success' : 'info'">{{ account.enabled ? '启用' : '停用' }}</el-tag>
-            <el-button v-if="account.role !== 'ADMIN'" round size="small" :loading="changingAccount === account.id"
+            <el-tag :type="account.enabled ? 'success' : 'info'">{{ account.stallArchived ? '商家已删除' : account.enabled ? '启用' : '停用' }}</el-tag>
+            <el-button v-if="account.role !== 'ADMIN' && !account.stallArchived" round size="small" :loading="changingAccount === account.id"
               :disabled="loading || changingAccount !== null" @click="toggleAccount(account)">
               {{ account.enabled ? '停用账号' : '恢复账号' }}
             </el-button>

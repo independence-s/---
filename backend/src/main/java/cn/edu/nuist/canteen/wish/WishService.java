@@ -36,7 +36,7 @@ class WishService {
 
     @Transactional
     public void vote(long id, long dinerId, boolean support) {
-        WishStatus status = wishes.lockWallStatus(id);
+        WishStatus status = wishes.lockWallStatus(id, support);
         if (status == null) throw notFound();
         if (support) {
             if (!status.acceptsVotes()) throw conflict("该心愿已处理完毕。");

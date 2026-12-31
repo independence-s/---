@@ -45,7 +45,7 @@ class StaffCatalogController {
     @GetMapping("/stall")
     Menu menu(@AuthenticationPrincipal CanteenPrincipal principal) {
         long stallId = principal.stallId();
-        return new Menu(catalog.findStall(stallId), catalog.findAllDishes(stallId));
+        return new Menu(requireStall(stallId), catalog.findAllDishes(stallId));
     }
 
     @PatchMapping("/stall")
@@ -53,7 +53,7 @@ class StaffCatalogController {
             @Valid @RequestBody StallSettings settings) {
         long stallId = principal.stallId();
         catalog.setAcceptingOrders(stallId, settings.acceptingOrders());
-        return catalog.findStall(stallId);
+        return requireStall(stallId);
     }
 
     @PostMapping(value = "/dishes", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -94,6 +94,12 @@ class StaffCatalogController {
             @Valid @RequestBody StatusInput input) {
         catalog.setSaleStatus(principal.stallId(), dishId, input.saleStatus());
         return requireDish(principal.stallId(), dishId);
+    }
+
+    private Stall requireStall(long stallId) {
+        var stall = catalog.findStall(stallId);
+        if (stall == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "商家不存在");
+        return stall;
     }
 
     private Dish requireDish(long stallId, long dishId) {

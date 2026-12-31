@@ -31,7 +31,7 @@ interface OrderMapper {
     @Select("SELECT id FROM accounts WHERE id = #{dinerId} FOR UPDATE")
     Long lockDiner(long dinerId);
 
-    @Select("SELECT accepting_orders FROM stalls WHERE id = #{stallId} FOR SHARE")
+    @Select("SELECT accepting_orders FROM stalls WHERE id = #{stallId} AND archived_at IS NULL FOR SHARE")
     Boolean lockStall(long stallId);
 
     String REQUESTED_DISHES = """

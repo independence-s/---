@@ -69,7 +69,9 @@ class AdminAccountController {
         if (role == Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "此处仅维护师生和商家账号");
         }
-        accounts.changeEnabled(id, input.enabled());
+        if (accounts.changeEnabled(id, input.enabled()) == 0 && input.enabled() && accounts.hasArchivedStall(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该账号关联的商家已删除，无法恢复使用。");
+        }
     }
 
     record AccountInput(@NotBlank @Size(max = 64) String username, @NotBlank @Size(max = 72) String password,

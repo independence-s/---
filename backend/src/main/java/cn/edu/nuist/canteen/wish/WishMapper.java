@@ -32,7 +32,7 @@ interface WishMapper {
     @Insert("""
             INSERT INTO dish_wishes (diner_id, stall_id, dish_name, note, wall_title_key, publish_note)
             SELECT #{dinerId}, id, #{dishName}, #{note,jdbcType=VARCHAR}, #{wallTitleKey,jdbcType=VARCHAR}, #{publishNote}
-            FROM stalls WHERE id = #{stallId}
+            FROM stalls WHERE id = #{stallId} AND archived_at IS NULL
             """)
     int insert(long dinerId, long stallId, String dishName, String note, String wallTitleKey, boolean publishNote);
 
@@ -41,7 +41,7 @@ interface WishMapper {
     List<Wish> findByDiner(long dinerId);
 
     @Select(COLUMNS + DINER_FIELDS + TABLES + DINER_VOTE
-            + "WHERE w.stall_id = #{stallId} AND w.wall_title_key IS NOT NULL ORDER BY w.id DESC")
+            + "WHERE w.stall_id = #{stallId} AND s.archived_at IS NULL AND w.wall_title_key IS NOT NULL ORDER BY w.id DESC")
     List<Wish> findWall(long stallId, long dinerId);
 
     @Select(COLUMNS + "FALSE AS own, FALSE AS voted, w.note " + TABLES
@@ -51,8 +51,13 @@ interface WishMapper {
     @Select("SELECT id FROM dish_wishes WHERE stall_id = #{stallId} AND active_wall_title_key = #{wallTitleKey}")
     long findActiveId(long stallId, String wallTitleKey);
 
-    @Select("SELECT status FROM dish_wishes WHERE id = #{id} AND wall_title_key IS NOT NULL FOR UPDATE")
-    WishStatus lockWallStatus(long id);
+    @Select("""
+            SELECT w.status FROM dish_wishes w JOIN stalls s ON s.id = w.stall_id
+            WHERE w.id = #{id} AND w.wall_title_key IS NOT NULL
+              AND (#{support} = FALSE OR s.archived_at IS NULL)
+            FOR UPDATE OF w FOR SHARE OF s
+            """)
+    WishStatus lockWallStatus(long id, boolean support);
 
     @Insert("""
             INSERT INTO dish_wish_votes (wish_id, diner_id) VALUES (#{id}, #{dinerId})

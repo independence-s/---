@@ -39,16 +39,29 @@ interface CatalogMapper {
             SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders
             """;
     String STALL_TABLES = " FROM stalls s JOIN canteens c ON c.id = s.canteen_id ";
+    String ACTIVE_STALL = "WHERE s.archived_at IS NULL ";
     String WAITING_STATUS = "status IN ('PENDING', 'PREPARING')";
 
-    @Select(STALL_COLUMNS + STALL_TABLES + "WHERE s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
+    @Select(STALL_COLUMNS + STALL_TABLES + ACTIVE_STALL + "AND s.canteen_id = #{canteenId} ORDER BY s.floor_number, s.id")
     List<StallInfo> findStalls(long canteenId);
 
-    @Select(STALL_COLUMNS + STALL_TABLES + "WHERE s.id = #{stallId}")
+    @Select(STALL_COLUMNS + STALL_TABLES + ACTIVE_STALL + "AND s.id = #{stallId}")
     StallInfo findStallInfo(long stallId);
 
-    @Select(STALL_COLUMNS + STALL_TABLES + "ORDER BY s.canteen_id, s.floor_number, s.id")
+    @Select(STALL_COLUMNS + STALL_TABLES + ACTIVE_STALL + "ORDER BY s.canteen_id, s.floor_number, s.id")
     List<StallInfo> findAllStalls();
+
+    @Select("SELECT id FROM stalls WHERE id = #{stallId} AND archived_at IS NULL FOR UPDATE")
+    Long lockActiveStall(long stallId);
+
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM meal_orders
+                WHERE stall_id = #{stallId} AND status IN ('PENDING', 'PREPARING', 'READY'))
+            """)
+    boolean hasUnfinishedOrders(long stallId);
+
+    @Update("UPDATE stalls SET archived_at = CURRENT_TIMESTAMP(6), accepting_orders = FALSE WHERE id = #{stallId}")
+    void archiveStall(long stallId);
 
     @Insert("""
             INSERT INTO stalls (canteen_id, name, floor_number)
@@ -59,13 +72,13 @@ interface CatalogMapper {
     @Update("""
             UPDATE stalls s JOIN canteens c ON c.id = #{canteenId}
             SET s.canteen_id = c.id, s.name = #{name}, s.floor_number = #{floorNumber}
-            WHERE s.id = #{stallId}
+            WHERE s.id = #{stallId} AND s.archived_at IS NULL
             """)
     int updateStall(long stallId, long canteenId, String name, int floorNumber);
 
     // A single stall uses a constant ID and a covering index range scan.
     @Select(STALL_COLUMNS + ", (SELECT COUNT(DISTINCT diner_id) FROM meal_orders WHERE stall_id = s.id AND "
-            + WAITING_STATUS + ") AS waiting_diners" + STALL_TABLES + "WHERE s.id = #{stallId}")
+            + WAITING_STATUS + ") AS waiting_diners" + STALL_TABLES + ACTIVE_STALL + "AND s.id = #{stallId}")
     Stall findStall(long stallId);
 
     @Select("""
@@ -101,12 +114,13 @@ interface CatalogMapper {
     Dish findDish(long stallId, long dishId);
 
     @Select("""
-            SELECT photo_id, photo FROM dishes
-            WHERE photo_id = #{photoId} AND (sale_status <> 'OFF_SHELF' OR stall_id = #{ownerId})
+            SELECT d.photo_id, d.photo FROM dishes d JOIN stalls s ON s.id = d.stall_id
+            WHERE d.photo_id = #{photoId} AND s.archived_at IS NULL
+              AND (d.sale_status <> 'OFF_SHELF' OR d.stall_id = #{ownerId})
             """)
     DishPhoto findPhoto(String photoId, Long ownerId);
 
-    @Update("UPDATE stalls SET accepting_orders = #{acceptingOrders} WHERE id = #{stallId}")
+    @Update("UPDATE stalls SET accepting_orders = #{acceptingOrders} WHERE id = #{stallId} AND archived_at IS NULL")
     void setAcceptingOrders(long stallId, boolean acceptingOrders);
 
     @Insert("""

@@ -3,6 +3,7 @@ package cn.edu.nuist.canteen.account;
 import static cn.edu.nuist.canteen.MySqlTestSupport.insert;
 import static cn.edu.nuist.canteen.MySqlTestSupport.startApplication;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.CookieManager;
@@ -13,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.UUID;
+
+import cn.edu.nuist.canteen.catalog.BusinessDay;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -136,6 +139,94 @@ class AccountProfileMySqlIT {
             var movedMenu = mapper.readTree(staff.get("/api/staff/stall").body());
             assertEquals(stall, movedMenu.get("stall").get("id").asLong());
             assertEquals(destination, movedMenu.get("stall").get("canteenId").asLong());
+        }
+    }
+
+    @Test
+    void archivedStallStopsNewBusinessAndKeepsOrderHistory() throws Exception {
+        String administrator = "archive-admin-" + UUID.randomUUID();
+        try (var application = startApplication("--canteen.admin.username=" + administrator,
+                "--canteen.admin.password=" + PASSWORD)) {
+            var jdbc = application.getBean(JdbcClient.class);
+            var json = application.getBean(ObjectMapper.class);
+            var base = URI.create("http://127.0.0.1:" + application.getEnvironment().getRequiredProperty("local.server.port"));
+            var hash = application.getBean(PasswordEncoder.class).encode(PASSWORD);
+            long canteen = insert(jdbc, "INSERT INTO canteens (name) VALUES (?)", "Archive test canteen");
+            long stall = insert(jdbc, "INSERT INTO stalls (canteen_id, name) VALUES (?, ?)", canteen, "历史商家");
+            long dish = insert(jdbc, "INSERT INTO dishes (stall_id, name, price, sale_status) VALUES (?, ?, 12.50, 'AVAILABLE')",
+                    stall, "鸡腿饭");
+            insert(jdbc, """
+                    INSERT INTO daily_menu_stock (dish_id, biz_date, sale_price, planned_stock, remaining_stock)
+                    VALUES (?, ?, 12.50, 3, 3)
+                    """, dish, BusinessDay.today());
+            String dinerName = "archive-diner-" + UUID.randomUUID();
+            String staffName = "archive-staff-" + UUID.randomUUID();
+            insert(jdbc, "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'DINER')", dinerName, hash);
+            long staffId = insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+                    staffName, hash, stall);
+
+            var admin = new Session(base, json);
+            var diner = new Session(base, json);
+            var staff = new Session(base, json);
+            admin.login(administrator);
+            diner.login(dinerName);
+            staff.login(staffName);
+            String archivePath = "/api/admin/catalog/stalls/" + stall;
+            assertEquals(403, staff.delete(archivePath).statusCode());
+
+            var wishInput = json.createObjectNode().put("stallId", stall).put("dishName", "番茄汤").put("publishOnWall", true);
+            assertEquals(201, diner.json("POST", "/api/wishes", wishInput).statusCode());
+            var wish = json.readTree(diner.get("/api/wishes").body()).get(0);
+            long wishId = wish.get("id").asLong();
+
+            var submission = json.createObjectNode().put("stallId", stall).put("requestId", UUID.randomUUID().toString());
+            submission.putArray("items").addObject().put("dishId", dish).put("quantity", 1).put("expectedPrice", 12.50);
+            var created = diner.json("POST", "/api/orders", submission);
+            assertEquals(201, created.statusCode());
+            var order = json.readTree(created.body()).get("order");
+            long orderId = order.get("id").asLong();
+            String staffOrder = "/api/staff/orders/" + orderId;
+            assertEquals(409, admin.delete(archivePath).statusCode());
+            assertEquals(200, staff.json("POST", staffOrder + "/accept", json.createObjectNode()).statusCode());
+            assertEquals(409, admin.delete(archivePath).statusCode());
+            assertEquals(200, staff.json("POST", staffOrder + "/ready", json.createObjectNode()).statusCode());
+            assertEquals(409, admin.delete(archivePath).statusCode());
+            var confirmation = json.createObjectNode().put("pickupBizDate", order.get("pickupBizDate").asText())
+                    .put("pickupNumber", order.get("pickupNumber").asInt()).put("orderPageChecked", true);
+            assertEquals(200, staff.json("POST", staffOrder + "/confirm-pickup", confirmation).statusCode());
+            String dinerOrder = "/api/orders/" + orderId;
+            var originalHistory = json.readTree(diner.get(dinerOrder).body());
+            assertEquals("COMPLETED", originalHistory.get("order").get("status").asText());
+
+            assertEquals(204, admin.delete(archivePath).statusCode());
+            assertEquals(404, admin.delete(archivePath).statusCode());
+            assertEquals(404, diner.get("/api/catalog/stalls/" + stall + "/menu").statusCode());
+            assertEquals(0, json.readTree(diner.get("/api/catalog/canteens/" + canteen + "/stalls").body()).size());
+            assertEquals(409, admin.delete("/api/admin/catalog/canteens/" + canteen).statusCode());
+
+            assertEquals(401, staff.get(PROFILE_PATH).statusCode());
+            assertEquals(401, staff.loginStatus(staffName));
+            assertEquals(409, admin.json("PATCH", "/api/admin/accounts/" + staffId + "/enabled",
+                    json.createObjectNode().put("enabled", true)).statusCode());
+            var archivedAccount = find(json.readTree(admin.get("/api/admin/accounts").body()), "username", staffName);
+            assertTrue(archivedAccount.get("stallArchived").asBoolean());
+            assertFalse(archivedAccount.get("enabled").asBoolean());
+
+            var history = diner.get(dinerOrder);
+            assertEquals(200, history.statusCode());
+            assertEquals(originalHistory, json.readTree(history.body()));
+            var replay = diner.json("POST", "/api/orders", submission);
+            assertEquals(201, replay.statusCode());
+            assertEquals(originalHistory, json.readTree(replay.body()));
+            submission.put("requestId", UUID.randomUUID().toString());
+            assertEquals(404, diner.json("POST", "/api/orders", submission).statusCode());
+
+            assertEquals(0, json.readTree(diner.get("/api/wishes/wall?stallId=" + stall).body()).size());
+            assertEquals(404, diner.json("POST", "/api/wishes", wishInput).statusCode());
+            String votePath = "/api/wishes/" + wishId + "/vote";
+            assertEquals(404, diner.json("PUT", votePath, json.createObjectNode()).statusCode());
+            assertEquals(204, diner.delete(votePath).statusCode());
+            assertEquals(wishId, json.readTree(diner.get("/api/wishes").body()).get(0).get("id").asLong());
         }
     }
 

@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -59,7 +60,10 @@ class AdminCatalogController {
         try {
             if (catalog.deleteCanteen(id) == 0) throw notFound("食堂不存在");
         } catch (DataIntegrityViolationException linkedStalls) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "该食堂仍有商家，请先将商家迁移到其他食堂。");
+            String reason = catalog.findStalls(id).isEmpty()
+                    ? "该食堂关联已删除的商家，需保留供历史记录查询。"
+                    : "该食堂仍有商家，请先将商家迁移到其他食堂。";
+            throw new ResponseStatusException(HttpStatus.CONFLICT, reason);
         }
     }
 
@@ -78,6 +82,18 @@ class AdminCatalogController {
             if (catalog.findCanteen(input.canteenId()) == null) throw notFound("食堂不存在");
             if (catalog.findStallInfo(id) == null) throw notFound("商家不存在");
         }
+    }
+
+    @DeleteMapping("/stalls/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void archiveStall(@PathVariable long id) {
+        // A new order takes a shared lock on this stall before it can be created.
+        if (catalog.lockActiveStall(id) == null) throw notFound("商家不存在");
+        if (catalog.hasUnfinishedOrders(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该商家仍有未完成的订单，请处理后再删除。");
+        }
+        catalog.archiveStall(id);
     }
 
     private static ResponseStatusException notFound(String message) {
