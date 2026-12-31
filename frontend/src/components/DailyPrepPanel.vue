@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { api, errorMessage, json } from '../api'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api, ApiError, errorMessage, json } from '../api'
 import { formatPrice, type SaleStatus } from '../catalog'
 
 interface PrepItem {
@@ -33,8 +33,10 @@ const loading = ref(false)
 const saving = ref(false)
 const errorText = ref('')
 const successText = ref('')
-const restockId = ref<number | null>(null)
-const restockQuantity = ref('')
+const stockEdit = ref<{ id: number; mode: 'restock' | 'remaining'; previousQuantity: number | null } | null>(null)
+const stockQuantity = ref('')
+let draftRequest: AbortController | undefined
+let refreshTimer: number | undefined
 const busy = computed(() => loading.value || saving.value)
 const confirmed = computed(() => rows.value.filter(row => row.todayStockId !== null))
 const candidates = computed(() => rows.value.filter(row => row.todayStockId === null && row.saleStatus !== 'OFF_SHELF'))
@@ -42,28 +44,42 @@ const picked = computed(() => candidates.value.filter(row => row.selected))
 const hasYesterday = computed(() => rows.value.some(row => row.yesterdayStockId !== null))
 const validPreparation = computed(() => picked.value.length > 0
   && picked.value.every(row => row.quantity.trim() === '' || /^\d{1,6}$/.test(row.quantity.trim())))
-const validRestock = computed(() => /^\d{1,6}$/.test(restockQuantity.value.trim()) && Number(restockQuantity.value) > 0)
+const validStockQuantity = computed(() => {
+  if (!stockEdit.value || !/^\d{1,6}$/.test(stockQuantity.value.trim())) return false
+  const quantity = Number(stockQuantity.value)
+  return stockEdit.value.mode === 'restock' ? quantity > 0 : quantity !== stockEdit.value.previousQuantity
+})
 
 function readDraft(draft: Draft) {
   const previous = new Map(bizDate.value === draft.bizDate ? rows.value.map(row => [row.dishId, row]) : [])
   bizDate.value = draft.bizDate
-  rows.value = draft.items.map(item => ({
-    ...item,
-    selected: previous.get(item.dishId)?.selected ?? false,
-    quantity: previous.get(item.dishId)?.quantity ?? item.defaultStock?.toString() ?? '',
-  }))
-  if (!confirmed.value.some(row => row.todayStockId === restockId.value)) restockId.value = null
+  rows.value = draft.items.map(item => {
+    const prior = previous.get(item.dishId)
+    const edited = prior && (prior.selected || prior.quantity !== (prior.defaultStock?.toString() ?? ''))
+    return { ...item, selected: prior?.selected ?? false, quantity: edited ? prior.quantity : item.defaultStock?.toString() ?? '' }
+  })
+  if (!confirmed.value.some(row => row.todayStockId === stockEdit.value?.id)) stockEdit.value = null
 }
 
-async function refresh() {
-  loading.value = true
-  errorText.value = ''
+async function refresh(quiet = false) {
+  if (quiet && (document.hidden || busy.value || draftRequest)) return
+  draftRequest?.abort()
+  const request = new AbortController()
+  draftRequest = request
+  if (!quiet) {
+    loading.value = true
+    errorText.value = ''
+  }
   try {
-    readDraft(await api<Draft>('/staff/daily-prep'))
+    const draft = await api<Draft>('/staff/daily-prep', { signal: request.signal })
+    if (!request.signal.aborted) readDraft(draft)
   } catch (error) {
-    errorText.value = errorMessage(error, '无法加载备菜信息，请刷新后重试。')
+    if (!quiet && !request.signal.aborted) errorText.value = errorMessage(error, '无法加载备菜信息，请刷新后重试。')
   } finally {
-    loading.value = false
+    if (draftRequest === request) {
+      draftRequest = undefined
+      if (!quiet) loading.value = false
+    }
   }
 }
 
@@ -79,6 +95,7 @@ function applyDefaults(yesterday: boolean) {
 async function confirm() {
   if (busy.value || !validPreparation.value) return
   saving.value = true
+  draftRequest?.abort()
   errorText.value = successText.value = ''
   try {
     const items = picked.value.map(row => ({
@@ -94,31 +111,52 @@ async function confirm() {
   }
 }
 
-function openRestock(stockId: number | null) {
-  restockId.value = stockId
-  restockQuantity.value = ''
+function editStock(row: PrepItem, mode: 'restock' | 'remaining') {
+  if (row.todayStockId === null) return
+  stockEdit.value = { id: row.todayStockId, mode, previousQuantity: row.remainingStock }
+  stockQuantity.value = mode === 'remaining' ? row.remainingStock?.toString() ?? '' : ''
 }
 
-async function restock() {
-  if (busy.value || restockId.value === null || !validRestock.value) return
+async function saveStock() {
+  const edit = stockEdit.value
+  if (busy.value || !edit || !validStockQuantity.value) return
   saving.value = true
+  draftRequest?.abort()
   errorText.value = successText.value = ''
+  const adding = edit.mode === 'restock'
   try {
-    readDraft(await api<Draft>(`/staff/daily-prep/${restockId.value}/restock`, json('POST', {
-      bizDate: bizDate.value,
-      quantity: Number(restockQuantity.value),
-    })))
-    restockId.value = null
-    successText.value = '已补货。'
+    const body = { bizDate: bizDate.value, quantity: Number(stockQuantity.value) }
+    const endpoint = `/staff/daily-prep/${edit.id}/${adding ? 'restock' : 'remaining-stock'}`
+    readDraft(await api<Draft>(endpoint, adding ? json('POST', body)
+      : json('PUT', { ...body, previousQuantity: edit.previousQuantity })))
+    stockEdit.value = null
+    successText.value = adding ? '已补货。' : '今日可售余量已更新。'
   } catch (error) {
-    errorText.value = errorMessage(error, '补货失败，请检查份数。')
+    if (error instanceof ApiError && error.status === 409) {
+      stockEdit.value = null
+      await refresh()
+    }
+    errorText.value = errorMessage(error, '库存更新失败，请检查份数。')
   } finally {
     saving.value = false
   }
 }
 
-onMounted(refresh)
-watch(() => props.catalogRevision, refresh)
+function refreshVisible() {
+  void refresh(true)
+}
+
+onMounted(() => {
+  void refresh()
+  refreshTimer = window.setInterval(refreshVisible, 3_000)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
+onUnmounted(() => {
+  draftRequest?.abort()
+  window.clearInterval(refreshTimer)
+  document.removeEventListener('visibilitychange', refreshVisible)
+})
+watch(() => props.catalogRevision, () => refresh())
 </script>
 
 <template>
@@ -128,7 +166,7 @@ watch(() => props.catalogRevision, refresh)
         <h2 id="daily-prep-title">每日备菜</h2>
         <p v-if="bizDate" class="muted">{{ bizDate }} · 已确认 {{ confirmed.length }} 道菜</p>
       </div>
-      <el-button round :loading="loading" :disabled="busy" @click="refresh">刷新备菜</el-button>
+      <el-button round :loading="loading" :disabled="busy" @click="refresh()">刷新备菜</el-button>
     </div>
     <p v-if="errorText" class="alert" role="alert">{{ errorText }}</p>
     <p v-if="successText" class="success" role="status">{{ successText }}</p>
@@ -168,14 +206,19 @@ watch(() => props.catalogRevision, refresh)
             <template v-if="row.salePrice !== null"> · {{ formatPrice(row.salePrice) }}</template>
             <template v-if="row.saleStatus === 'OFF_SHELF'"> · 已下架</template>
           </span>
-          <el-button v-if="row.plannedStock !== null && row.todayStockId !== restockId" round size="small" :disabled="busy"
-            @click="openRestock(row.todayStockId)">补货</el-button>
-          <form v-if="row.todayStockId === restockId" class="prep-restock" @submit.prevent="restock">
-            <el-input v-model="restockQuantity" inputmode="numeric" maxlength="6" placeholder="增加份数"
-              :aria-label="row.name + '的补货份数'" :disabled="busy" />
-            <el-button type="primary" round size="small" native-type="submit" :disabled="busy || !validRestock">确认补货</el-button>
-            <el-button round size="small" :disabled="busy" @click="openRestock(null)">取消</el-button>
+          <form v-if="stockEdit && row.todayStockId === stockEdit.id" class="prep-restock" @submit.prevent="saveStock">
+            <el-input v-model="stockQuantity" inputmode="numeric" maxlength="6"
+              :placeholder="stockEdit.mode === 'restock' ? '增加份数' : '可售余量'"
+              :aria-label="row.name + (stockEdit.mode === 'restock' ? '的补货份数' : '的今日可售余量')" :disabled="busy" />
+            <el-button type="primary" round size="small" native-type="submit" :disabled="busy || !validStockQuantity">
+              {{ stockEdit.mode === 'restock' ? '确认补货' : '保存余量' }}
+            </el-button>
+            <el-button round size="small" :disabled="busy" @click="stockEdit = null">取消</el-button>
           </form>
+          <div v-else class="prep-actions">
+            <el-button round size="small" :disabled="busy" @click="editStock(row, 'remaining')">设置余量</el-button>
+            <el-button v-if="row.plannedStock !== null" round size="small" :disabled="busy" @click="editStock(row, 'restock')">补货</el-button>
+          </div>
         </li>
       </ul>
     </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Location, Minus, Plus, Search, Shop, ShoppingBag } from '@element-plus/icons-vue'
@@ -82,6 +82,15 @@ function adjust(dishId: number, change: number) {
   else delete quantities.value[dishId]
 }
 
+function limitCart(dishes: Menu['dishes']) {
+  const remaining: Record<number, number> = {}
+  for (const dish of dishes) {
+    const quantity = Math.min(quantities.value[dish.id] ?? 0, dish.stock ?? Infinity)
+    if (dish.saleStatus === 'AVAILABLE' && quantity > 0) remaining[dish.id] = quantity
+  }
+  quantities.value = remaining
+}
+
 async function submitOrder() {
   if (!menu.value || !canCheckout.value) return
   const details = {
@@ -104,14 +113,7 @@ async function submitOrder() {
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       await selectStall(details.stallId)
-      if (menu.value) {
-        const previous = quantities.value
-        quantities.value = {}
-        for (const dish of menu.value.dishes) {
-          if (dish.saleStatus !== 'AVAILABLE' || !previous[dish.id]) continue
-          quantities.value[dish.id] = Math.min(previous[dish.id], dish.stock ?? Infinity)
-        }
-      }
+      if (menu.value) limitCart(menu.value.dishes)
     }
     orderError.value = errorMessage(error, '无法确认提交结果，请重试或查看我的订单。')
   } finally {
@@ -203,6 +205,38 @@ function retry() {
   else if (canteenId.value !== null) void selectCanteen(canteenId.value)
   else void loadCanteens()
 }
+
+watch(stallId, (id, _, onCleanup) => {
+  if (id === null) return
+  const controller = new AbortController()
+  const { signal } = controller
+  let refreshing = false
+
+  async function refreshMenu() {
+    if (document.hidden || loading.value || submitting.value || refreshing || !menu.value) return
+    refreshing = true
+    try {
+      const latest = await api<Menu>(`/catalog/stalls/${id}/menu`, { signal })
+      if (signal.aborted || loading.value || submitting.value) return
+      const previousCart = JSON.stringify(cart.value)
+      limitCart(latest.dishes)
+      menu.value = latest
+      if (previousCart !== JSON.stringify(cart.value)) orderError.value = '菜品余量或价格已变化，请核对餐篮。'
+    } catch {
+      // Keep the last displayed menu until the next refresh succeeds.
+    } finally {
+      refreshing = false
+    }
+  }
+
+  const timer = window.setInterval(refreshMenu, 3_000)
+  document.addEventListener('visibilitychange', refreshMenu)
+  onCleanup(() => {
+    controller.abort()
+    window.clearInterval(timer)
+    document.removeEventListener('visibilitychange', refreshMenu)
+  })
+})
 
 onMounted(loadCanteens)
 onUnmounted(() => activeRequest?.abort())

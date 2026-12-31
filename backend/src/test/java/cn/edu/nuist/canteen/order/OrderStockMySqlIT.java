@@ -350,6 +350,24 @@ class OrderStockMySqlIT {
             assertEquals(7, remaining(jdbc, todayStock));
             assertEquals(Orders.Status.VOIDED, orders.voidOrder(order.order().id(), staff, stall, "设备故障").status());
             assertEquals(10, remaining(jdbc, todayStock));
+
+            long riceStock = order.items().getLast().dailyStockId();
+            String remainingPath = PREP + "/" + riceStock + "/remaining-stock";
+            var setOne = json.createObjectNode().put("bizDate", today.toString()).put("quantity", 1).putNull("previousQuantity");
+            assertEquals(200, session.write("PUT", remainingPath, "application/json", json.writeValueAsString(setOne)).statusCode());
+            var lastPortion = orders.submit(diner, new Submission(stall, UUID.randomUUID(), List.of(new RequestedLine(rice, 1, price))));
+            assertEquals(0, remaining(jdbc, riceStock));
+            var ready = orders.markReady(lastPortion.order().id(), staff, stall);
+            orders.confirmPickup(ready.id(), stall, staff, new PickupConfirmation(null, ready.pickupBizDate(), ready.pickupNumber(), true));
+
+            setOne.put("previousQuantity", 1);
+            assertEquals(409, session.write("PUT", remainingPath, "application/json", json.writeValueAsString(setOne)).statusCode());
+            var soldOut = json.readTree(session.get("/api/catalog/stalls/" + stall + "/menu").body()).get("dishes").get(1);
+            assertEquals("SOLD_OUT", soldOut.get("saleStatus").asText());
+            assertEquals(0, soldOut.get("stock").asInt());
+            var duplicatePurchase = assertThrows(ResponseStatusException.class, () -> orders.submit(diner,
+                    new Submission(stall, UUID.randomUUID(), List.of(new RequestedLine(rice, 1, price)))));
+            assertEquals(HttpStatus.CONFLICT, duplicatePurchase.getStatusCode());
         }
     }
 
@@ -506,10 +524,14 @@ class OrderStockMySqlIT {
         }
 
         private HttpResponse<String> post(String path, String type, String body) throws Exception {
+            return write("POST", path, type, body);
+        }
+
+        private HttpResponse<String> write(String method, String path, String type, String body) throws Exception {
             var token = json.readTree(get("/api/auth/csrf").body());
             var request = request(path).header("Content-Type", type)
                     .header(token.get("headerName").asText(), token.get("token").asText())
-                    .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                    .method(method, HttpRequest.BodyPublishers.ofString(body)).build();
             return client.send(request, HttpResponse.BodyHandlers.ofString());
         }
 

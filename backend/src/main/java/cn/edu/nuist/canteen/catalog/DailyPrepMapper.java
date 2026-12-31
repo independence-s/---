@@ -60,6 +60,16 @@ interface DailyPrepMapper {
             """)
     int restock(long stallId, long stockId, LocalDate bizDate, int quantity);
 
+    @Update("""
+            UPDATE daily_menu_stock s JOIN dishes d ON d.id = s.dish_id
+            SET s.planned_stock = COALESCE(s.planned_stock - #{previousQuantity,jdbcType=INTEGER}, 0) + #{quantity},
+                s.remaining_stock = #{quantity}
+            WHERE s.id = #{stockId} AND s.biz_date = #{bizDate} AND d.stall_id = #{stallId}
+              AND s.remaining_stock <=> #{previousQuantity,jdbcType=INTEGER}
+              AND COALESCE(s.planned_stock - s.remaining_stock, 0) <= 999999 - #{quantity}
+            """)
+    int setRemaining(long stallId, long stockId, LocalDate bizDate, int quantity, Integer previousQuantity);
+
     record PrepRow(long dishId, String name, Catalog.SaleStatus saleStatus, Integer defaultStock,
                    Long yesterdayStockId, Integer yesterdayPlannedStock, Long todayStockId,
                    BigDecimal salePrice, Integer plannedStock, Integer remainingStock) {

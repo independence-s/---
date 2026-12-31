@@ -264,6 +264,7 @@ onUnmounted(clearSelection)
           <label class="field">
             <span>默认备菜量</span>
             <el-input v-model="stock" inputmode="numeric" placeholder="留空不限量，填 0 表示备 0 份" :disabled="saving" />
+            <small class="muted">用于生成备菜草稿。今天还能卖几份，在「每日备菜」的「今日库存」里设置。</small>
           </label>
           <label class="field">
             <span>销售状态</span>

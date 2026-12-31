@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -75,6 +76,19 @@ class DailyPrepController {
         return draft(stallId, today);
     }
 
+    @PutMapping("/{stockId}/remaining-stock")
+    @Transactional
+    public Draft setRemaining(@AuthenticationPrincipal CanteenPrincipal principal, @PathVariable long stockId,
+                              @Valid @RequestBody RemainingStock input) {
+        long stallId = principal.stallId();
+        LocalDate today = requireToday(input.bizDate());
+        prep.lockStall(stallId);
+        if (prep.setRemaining(stallId, stockId, today, input.quantity(), input.previousQuantity()) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "今日余量已变化或超出备菜量上限，请核对后重试");
+        }
+        return draft(stallId, today);
+    }
+
     private Draft draft(long stallId, LocalDate today) {
         return new Draft(today, prep.findDraft(stallId, today, today.minusDays(1)));
     }
@@ -98,5 +112,9 @@ class DailyPrepController {
     }
 
     record Restock(@NotNull LocalDate bizDate, @NotNull @Min(1) @Max(999999) Integer quantity) {
+    }
+
+    record RemainingStock(@NotNull LocalDate bizDate, @NotNull @Min(0) @Max(999999) Integer quantity,
+                          @Min(0) @Max(999999) Integer previousQuantity) {
     }
 }
