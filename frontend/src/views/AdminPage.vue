@@ -42,6 +42,7 @@ const selection = computed(() => sections.find(item => item.key === section.valu
 const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
+const deletingCanteen = ref<number | null>(null)
 const changingAccount = ref<number | null>(null)
 const editor = ref<Editor | null>(null)
 const editorOpen = ref(false)
@@ -153,6 +154,31 @@ async function save() {
   }
 }
 
+async function deleteCanteen(canteen: Canteen) {
+  if (loading.value || deletingCanteen.value !== null) return
+  if (stalls.value.some(stall => stall.canteenId === canteen.id)) {
+    ElMessage.warning('请先在「商家」中将该食堂的商家迁移到其他食堂。')
+    return
+  }
+
+  deletingCanteen.value = canteen.id
+  try {
+    const confirmed = await ElMessageBox.confirm(`确认删除「${canteen.name}」？删除后无法撤销。`, '删除食堂', {
+      confirmButtonText: '确认删除', cancelButtonText: '取消', type: 'warning', closeOnClickModal: false,
+    }).catch(() => false)
+    if (!confirmed) return
+
+    await api('/admin/catalog/canteens/' + canteen.id, { method: 'DELETE' })
+    canteens.value = canteens.value.filter(item => item.id !== canteen.id)
+    ElMessage.success('食堂已删除。')
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '食堂删除失败，请重试。'))
+  } finally {
+    deletingCanteen.value = null
+  }
+}
+
 async function toggleAccount(account: AccountRow) {
   if (changingAccount.value !== null || account.role === 'ADMIN') return
   if (account.enabled) {
@@ -184,7 +210,7 @@ onMounted(load)
 <template>
   <section class="page-heading">
     <h1>校级管理</h1>
-    <el-button round :loading="loading" @click="load">
+    <el-button round :loading="loading" :disabled="deletingCanteen !== null" @click="load">
       <el-icon class="admin-button-icon" aria-hidden="true"><Refresh /></el-icon>刷新
     </el-button>
   </section>
@@ -202,7 +228,7 @@ onMounted(load)
     <section class="panel admin-panel" aria-labelledby="admin-list-title" :aria-busy="loading">
       <div class="panel-heading admin-list-heading">
         <h2 id="admin-list-title">{{ selection.label }}管理</h2>
-        <el-button type="primary" round :disabled="loading || !!loadError || (section === 'stalls' && !canteens.length)"
+        <el-button type="primary" round :disabled="loading || deletingCanteen !== null || !!loadError || (section === 'stalls' && !canteens.length)"
           @click="openCreate">
           <el-icon class="admin-button-icon" aria-hidden="true"><Plus /></el-icon>{{ selection.action }}
         </el-button>
@@ -216,9 +242,12 @@ onMounted(load)
       <ul v-else-if="section === 'canteens'" class="admin-list">
         <li v-for="item in matchingCanteens.slice(offset, offset + pageSize)" :key="item.id" class="admin-row">
           <strong>{{ item.name }}</strong>
-          <el-button round size="small" :disabled="loading" @click="openEditor({ kind: 'canteens', id: item.id, name: item.name })">
-            编辑食堂
-          </el-button>
+          <div class="admin-row-actions">
+            <el-button round size="small" :disabled="loading || deletingCanteen !== null"
+              @click="openEditor({ kind: 'canteens', id: item.id, name: item.name })">编辑食堂</el-button>
+            <el-button type="danger" plain round size="small" :loading="deletingCanteen === item.id"
+              :disabled="loading || deletingCanteen !== null" @click="deleteCanteen(item)">删除食堂</el-button>
+          </div>
         </li>
       </ul>
       <ul v-else-if="section === 'stalls'" class="admin-list">

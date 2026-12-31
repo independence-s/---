@@ -74,6 +74,7 @@ class AccountProfileMySqlIT {
         String administrator = "admin-it-" + UUID.randomUUID();
         try (var application = startApplication("--canteen.admin.username=" + administrator,
                 "--canteen.admin.password=" + PASSWORD)) {
+            var jdbc = application.getBean(JdbcClient.class);
             var mapper = application.getBean(ObjectMapper.class);
             var base = URI.create("http://127.0.0.1:" + application.getEnvironment().getRequiredProperty("local.server.port"));
             var admin = new Session(base, mapper);
@@ -108,6 +109,10 @@ class AccountProfileMySqlIT {
             staff.login(staffName);
             dormant.login(staffName);
             assertEquals(403, staff.get("/api/admin/accounts").statusCode());
+            String canteenPath = "/api/admin/catalog/canteens/" + canteen;
+            assertEquals(401, new Session(base, mapper).delete(canteenPath).statusCode());
+            assertEquals(403, staff.delete(canteenPath).statusCode());
+            assertEquals(409, admin.delete(canteenPath).statusCode());
             var menu = mapper.readTree(staff.get("/api/staff/stall").body());
             assertEquals(stall, menu.get("stall").get("id").asLong());
             var directory = mapper.readTree(admin.get("/api/admin/accounts").body());
@@ -122,6 +127,15 @@ class AccountProfileMySqlIT {
             assertEquals(401, dormant.get(PROFILE_PATH).statusCode());
             staff.login(staffName);
             assertEquals("STAFF", staff.profile().get("role").asText());
+
+            long destination = insert(jdbc, "INSERT INTO canteens (name) VALUES (?)", "Campus relocation test");
+            stallInput.put("canteenId", destination);
+            assertEquals(204, admin.json("PUT", "/api/admin/catalog/stalls/" + stall, stallInput).statusCode());
+            assertEquals(204, admin.delete(canteenPath).statusCode());
+            assertEquals(404, admin.delete(canteenPath).statusCode());
+            var movedMenu = mapper.readTree(staff.get("/api/staff/stall").body());
+            assertEquals(stall, movedMenu.get("stall").get("id").asLong());
+            assertEquals(destination, movedMenu.get("stall").get("canteenId").asLong());
         }
     }
 
@@ -164,6 +178,10 @@ class AccountProfileMySqlIT {
 
         private HttpResponse<String> json(String method, String path, JsonNode body) throws Exception {
             return write(method, path, "application/json", json.writeValueAsString(body));
+        }
+
+        private HttpResponse<String> delete(String path) throws Exception {
+            return write("DELETE", path, "application/json", "");
         }
 
         private HttpResponse<String> putProfile(String name, String contact) throws Exception {

@@ -11,6 +11,7 @@ import cn.edu.nuist.canteen.catalog.Catalog.Stall;
 import cn.edu.nuist.canteen.catalog.Catalog.StallInfo;
 import cn.edu.nuist.canteen.catalog.Catalog.WaitingCount;
 
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
@@ -30,6 +31,9 @@ interface CatalogMapper {
 
     @Update("UPDATE canteens SET name = #{name} WHERE id = #{id}")
     int renameCanteen(long id, String name);
+
+    @Delete("DELETE FROM canteens WHERE id = #{id}")
+    int deleteCanteen(long id);
 
     String STALL_COLUMNS = """
             SELECT s.id, s.canteen_id, c.name AS canteen_name, s.floor_number, s.name, s.accepting_orders

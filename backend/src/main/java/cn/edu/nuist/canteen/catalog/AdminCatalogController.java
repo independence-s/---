@@ -11,7 +11,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,6 +50,16 @@ class AdminCatalogController {
     void renameCanteen(@PathVariable long id, @Valid @RequestBody CanteenInput input) {
         if (catalog.renameCanteen(id, input.name()) == 0 && catalog.findCanteen(id) == null) {
             throw notFound("食堂不存在");
+        }
+    }
+
+    @DeleteMapping("/canteens/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void deleteCanteen(@PathVariable long id) {
+        try {
+            if (catalog.deleteCanteen(id) == 0) throw notFound("食堂不存在");
+        } catch (DataIntegrityViolationException linkedStalls) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该食堂仍有商家，请先将商家迁移到其他食堂。");
         }
     }
 
