@@ -77,11 +77,11 @@ class OrderServiceTest {
     }
 
     @Test
-    void submitCreatesOrderAndSnapshotsLines() {
+    void submitStartsPreparingAndSnapshotsLines() {
         long dinerId = 1L;
         UUID requestId = UUID.randomUUID();
         var today = BusinessDay.today();
-        var created = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.PENDING, new BigDecimal("27.00"), null, null, null,
+        var created = new Summary(7L, 10L, "家常快餐", "第一食堂", 1, Status.PREPARING, new BigDecimal("27.00"), null, null, null,
                 Instant.parse("2026-01-01T00:00:00Z"), PaymentMethod.ON_SITE, today, 1);
         var line = new Orders.Line(100L, "鸡腿饭", new BigDecimal("13.50"), 2, 40L);
 
@@ -100,7 +100,7 @@ class OrderServiceTest {
 
         var detail = service.submit(dinerId, request);
 
-        assertEquals(Status.PENDING, detail.order().status());
+        assertEquals(Status.PREPARING, detail.order().status());
         assertEquals(new BigDecimal("27.00"), detail.order().total());
         assertEquals(1, detail.order().pickupNumber());
         verify(mapper).incrementPickupNumber(10L, today);
@@ -108,7 +108,7 @@ class OrderServiceTest {
         verify(mapper).insertLines(7L, List.of(line));
         verify(mapper).reserveStock(7L);
         verify(events).publishEvent(new WaitingDinersChanged(10L));
-        verify(mapper).recordState(7L, dinerId, null, Status.PENDING, null);
+        verify(mapper).recordState(7L, dinerId, null, Status.PREPARING, null);
     }
 
     @Test
@@ -191,8 +191,8 @@ class OrderServiceTest {
     }
 
     @Test
-    void markReadyRejectsNonPreparingOrder() {
-        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PENDING));
+    void markReadyRejectsCancelledOrder() {
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.CANCELLED));
 
         var error = assertThrows(ResponseStatusException.class, () -> service.markReady(7L, 2L, 10L));
 
@@ -201,9 +201,9 @@ class OrderServiceTest {
     }
 
     @Test
-    void markReadyNumbersAnExistingUnnumberedOrder() {
+    void markReadyNumbersAnExistingPendingOrderWithoutAcceptance() {
         var today = BusinessDay.today();
-        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PREPARING));
+        when(mapper.lockStallOrder(7L, 10L)).thenReturn(summary(7L, Status.PENDING));
         when(mapper.readPickupNumber(10L, today)).thenReturn(2);
         when(mapper.markReady(7L, 10L, today, 2)).thenReturn(1);
         when(mapper.findStallOrder(7L, 10L)).thenReturn(summary(7L, Status.READY, today, 2));
@@ -213,6 +213,7 @@ class OrderServiceTest {
         assertEquals(Status.READY, result.status());
         assertEquals(2, result.pickupNumber());
         verify(mapper).incrementPickupNumber(10L, today);
+        verify(mapper).recordState(7L, 2L, Status.PENDING, Status.READY, null);
     }
 
     @Test

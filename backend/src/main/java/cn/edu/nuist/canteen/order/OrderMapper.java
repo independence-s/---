@@ -139,7 +139,7 @@ interface OrderMapper {
     @Insert("""
             INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total, payment_method,
                                      pickup_biz_date, pickup_number)
-            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PENDING', #{total}, #{paymentMethod},
+            VALUES (#{dinerId}, #{stallId}, #{requestId}, 'PREPARING', #{total}, #{paymentMethod},
                     #{bizDate}, #{pickupNumber})
             """)
     void insertOrder(long dinerId, long stallId, String requestId, BigDecimal total, PaymentMethod paymentMethod,
@@ -169,7 +169,7 @@ interface OrderMapper {
 
     @Update("""
             UPDATE meal_orders SET status = 'READY', pickup_biz_date = #{bizDate}, pickup_number = #{pickupNumber}
-            WHERE id = #{orderId} AND stall_id = #{stallId} AND status = 'PREPARING'
+            WHERE id = #{orderId} AND stall_id = #{stallId} AND status IN ('PENDING', 'PREPARING')
             """)
     int markReady(long orderId, long stallId, LocalDate bizDate, int pickupNumber);
 

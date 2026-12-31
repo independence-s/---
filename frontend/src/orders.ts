@@ -6,7 +6,7 @@ export type OrderStatus =
 export type PaymentMethod = 'ON_SITE' | 'SIMULATED'
 
 export const orderLabel: Record<OrderStatus, string> = {
-  PENDING: '待接单',
+  PENDING: '待备餐',
   PREPARING: '备餐中',
   READY: '待取餐',
   COMPLETED: '已取餐',

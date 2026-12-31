@@ -101,12 +101,12 @@ class OrderStockMySqlIT {
                 long id = created.order().id();
                 assertEquals("orders-changed", dinerStream.next(5));
                 assertEquals("orders-changed", staffStream.next(5));
-                assertEquals("PENDING", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
+                assertEquals("PREPARING", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
 
-                orders.decide(id, staffId, dish.stallId(), Orders.Status.PREPARING, null);
+                orders.markReady(id, staffId, dish.stallId());
                 assertEquals("orders-changed", dinerStream.next(5));
                 assertEquals("orders-changed", staffStream.next(5));
-                assertEquals("PREPARING", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
+                assertEquals("READY", json.readTree(diner.get("/api/orders/" + id).body()).get("order").get("status").asText());
                 assertNull(otherDinerStream.next(1));
                 assertNull(otherStaffStream.next(1));
             }
@@ -188,7 +188,7 @@ class OrderStockMySqlIT {
             assertEquals(Set.of(1, 2), Set.of(results.first().order().pickupNumber(), results.second().order().pickupNumber()));
             var numbered = results.first().order().pickupNumber() == 1 ? results.first().order() : results.second().order();
             assertEquals(today, numbered.pickupBizDate());
-            assertEquals(Orders.Status.PENDING, numbered.status());
+            assertEquals(Orders.Status.PREPARING, numbered.status());
             var otherOrder = orders.submit(firstDiner,
                     new Submission(otherDish.stallId(), UUID.randomUUID(), List.of(otherDish.line())));
             assertEquals(1, otherOrder.order().pickupNumber());
@@ -203,7 +203,6 @@ class OrderStockMySqlIT {
                     "username=" + staffName + "&password=" + password).statusCode());
             String lookup = "/api/staff/pickup-numbers/1";
             assertEquals(404, session.get(lookup).statusCode(), "An earlier day's ready order is separate from today's lookup");
-            orders.decide(numbered.id(), staff, stall, Orders.Status.PREPARING, null);
             assertEquals(1, orders.markReady(numbered.id(), staff, stall).pickupNumber());
             assertEquals(numbered.id(), json.readTree(session.get(lookup).body()).get("order").get("id").asLong());
 
@@ -220,11 +219,19 @@ class OrderStockMySqlIT {
             assertEquals(1, completed.get("pickupNumber").asInt());
             assertEquals(409, session.post(confirmPath, "application/json", json.writeValueAsString(verification)).statusCode());
             assertEquals(Orders.Status.READY, orders.stallOrder(yesterdayOrder, stall).order().status());
+
+            long pendingOrder = insert(jdbc, """
+                    INSERT INTO meal_orders (diner_id, stall_id, request_id, status, total)
+                    VALUES (?, ?, ?, 'PENDING', 12.00)
+                    """, firstDiner, stall, UUID.randomUUID().toString());
+            var legacyReady = orders.markReady(pendingOrder, staff, stall);
+            assertEquals(Orders.Status.READY, legacyReady.status());
+            assertEquals(3, legacyReady.pickupNumber());
         }
     }
 
     @Test
-    void dailyPreparationKeepsSoldStockAndReturnsCancelledPortionsToTheirOriginalDay() throws Exception {
+    void dailyPreparationKeepsSoldStockAndReturnsCancelledOrVoidedPortionsToTheirOriginalDay() throws Exception {
         try (var application = startApplication()) {
             var jdbc = application.getBean(JdbcClient.class);
             var orders = application.getBean(OrderService.class);
@@ -256,7 +263,7 @@ class OrderStockMySqlIT {
 
             String password = "DailyPrepTest26!";
             String hash = application.getBean(PasswordEncoder.class).encode(password);
-            insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
+            long staff = insert(jdbc, "INSERT INTO accounts (username, password_hash, role, stall_id) VALUES (?, ?, 'STAFF', ?)",
                     name, hash, stall);
             int port = application.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
             var session = new StaffSession(URI.create("http://127.0.0.1:" + port), json);
@@ -302,7 +309,10 @@ class OrderStockMySqlIT {
             assertEquals(7, remaining(jdbc, todayStock));
             assertEquals(10, jdbc.sql("SELECT planned_stock FROM daily_menu_stock WHERE id = ?")
                     .param(todayStock).query(Integer.class).single());
-            orders.cancel(order.order().id(), diner);
+            var cancelPreparing = assertThrows(ResponseStatusException.class, () -> orders.cancel(order.order().id(), diner));
+            assertEquals(HttpStatus.CONFLICT, cancelPreparing.getStatusCode());
+            assertEquals(7, remaining(jdbc, todayStock));
+            assertEquals(Orders.Status.VOIDED, orders.voidOrder(order.order().id(), staff, stall, "设备故障").status());
             assertEquals(10, remaining(jdbc, todayStock));
         }
     }

@@ -29,7 +29,7 @@ export function useWaitingDiners(getStalls: () => Stall[]) {
       }
     }
 
-    const timer = window.setInterval(refresh, 30_000)
+    const timer = window.setInterval(refresh, 3_000)
     document.addEventListener('visibilitychange', refresh)
     onCleanup(() => {
       controller.abort()

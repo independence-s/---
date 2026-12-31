@@ -25,13 +25,13 @@ const pickupTarget = ref<OrderDetail | null>(null)
 const pickupError = ref('')
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 let request: AbortController | undefined
+let refreshRetry: number | undefined
 let refreshQueued = false
 let active = true
 
-type Action = 'accept' | 'reject' | 'cancel' | 'ready' | 'void' | 'no-show' | 'confirm-pickup'
+type Action = 'reject' | 'cancel' | 'ready' | 'void' | 'no-show' | 'confirm-pickup'
 
 const actionMessage: Record<Action, string> = {
-  accept: '已接单',
   reject: '已拒单',
   cancel: '订单已取消',
   ready: '已标记备餐完成',
@@ -42,10 +42,9 @@ const actionMessage: Record<Action, string> = {
 
 const stepIndex = computed(() => {
   const status = detail.value?.order.status
-  if (status === 'PENDING') return 0
-  if (status === 'PREPARING') return 1
-  if (status === 'READY') return 2
-  if (status === 'COMPLETED') return 3
+  if (status === 'PENDING' || status === 'PREPARING') return 0
+  if (status === 'READY') return 1
+  if (status === 'COMPLETED') return 2
   return -1
 })
 
@@ -53,7 +52,7 @@ const pickupHint = computed(() => {
   const order = detail.value?.order
   if (!order) return ''
   if (order.status === 'READY') {
-    if (!staff) return '请到店出示这张订单页。'
+    if (!staff) return '请到店出示这张订单页，由商家核验后确认取餐。'
     return order.pickupNumber === null ? '核对师生订单页上的旧版取餐码。' : '按号叫餐，交付前核对师生的订单页。'
   }
   if (order.status === 'PENDING' || order.status === 'PREPARING') {
@@ -89,6 +88,7 @@ function refreshInBackground() {
 
 async function load(id?: number, quiet = false) {
   if (!active) return
+  window.clearTimeout(refreshRetry)
   request?.abort()
   const controller = new AbortController()
   request = controller
@@ -116,8 +116,13 @@ async function load(id?: number, quiet = false) {
     }
     readError.value = ''
   } catch (error) {
+    if (signal.aborted) return
     const expired = error instanceof ApiError && (error.status === 401 || error.status === 403)
-    if (!signal.aborted && (!quiet || expired)) readError.value = errorMessage(error, '订单加载失败，请重试。')
+    if (!quiet || expired) {
+      readError.value = errorMessage(error, '订单加载失败，请重试。')
+    } else if (!document.hidden) {
+      refreshRetry = window.setTimeout(refreshInBackground, 3_000)
+    }
   } finally {
     if (request === controller) {
       request = undefined
@@ -158,12 +163,14 @@ async function transition(action: Action) {
     const updated = inlinePickup ? await confirmOrderPickup(order)
       : await api<Order>(`${path}/${order.id}/${action}`, options)
     if (!active || endpoint.value !== path) return
+    orders.value = orders.value.map(item => item.id === updated.id ? updated : item)
+    if (detail.value?.order.id === updated.id) detail.value = { ...detail.value, order: updated }
     if (inlinePickup) pickupOpen.value = false
     reason.value = ''
-    await load()
     ElMessage.success(action === 'ready' && updated.pickupNumber !== null
       ? `请叫 ${formatPickupNumber(updated.pickupNumber)} 号取餐`
       : actionMessage[action])
+    await load(undefined, true)
   } catch (error) {
     if (!active || endpoint.value !== path) return
     if (error instanceof ApiError && error.status === 409) await load()
@@ -184,6 +191,7 @@ watch([endpoint, () => route.query.order], ([path], [previousPath]) => {
 onMounted(() => load())
 onUnmounted(() => {
   active = false
+  window.clearTimeout(refreshRetry)
   request?.abort()
 })
 useOrderUpdates(() => endpoint.value, refreshInBackground)
@@ -194,7 +202,7 @@ useOrderUpdates(() => endpoint.value, refreshInBackground)
     <div>
       <p class="eyebrow">{{ staff ? 'ORDER QUEUE · 商家订单' : 'MY ORDERS · 我的订单' }}</p>
       <h1>{{ staff ? '商家订单' : '我的订单' }}</h1>
-      <p class="subheading">{{ staff ? '接单、备餐、叫号和交付。' : '查看取餐号、订单进度和操作记录。' }}</p>
+      <p class="subheading">{{ staff ? '备餐、叫号和交付。' : '查看取餐号、订单进度和操作记录。' }}</p>
     </div>
     <el-button round :loading="loading" :disabled="acting" @click="load()">
       <el-icon style="margin-right: .35rem"><Refresh /></el-icon>刷新订单
@@ -248,7 +256,6 @@ useOrderUpdates(() => endpoint.value, refreshInBackground)
       </div>
 
       <el-steps v-if="stepIndex >= 0" :active="stepIndex" finish-status="success" align-center class="order-steps">
-        <el-step title="待接单" />
         <el-step title="备餐中" />
         <el-step title="待取餐" />
         <el-step title="已取餐" />
@@ -277,11 +284,9 @@ useOrderUpdates(() => endpoint.value, refreshInBackground)
       </ul>
       <OrderPaymentSummary :order="detail.order" />
 
-      <div v-if="staff && stepIndex >= 0 && stepIndex < 3" class="order-actions">
+      <div v-if="staff && stepIndex >= 0 && stepIndex < 2" class="order-actions">
         <div class="action-row">
-          <el-button v-if="detail.order.status === 'PENDING'" type="primary" round :disabled="acting || loading"
-            @click="transition('accept')">接单</el-button>
-          <el-button v-else-if="detail.order.status === 'PREPARING'" type="primary" round :disabled="acting || loading"
+          <el-button v-if="stepIndex === 0" type="primary" round :disabled="acting || loading"
             @click="transition('ready')">备餐完成</el-button>
           <el-button v-else type="primary" round :disabled="acting || loading" @click="openPickup">核验交付</el-button>
         </div>

@@ -81,8 +81,9 @@ async function confirmDelivery() {
   successText.value = ''
   try {
     const updated = await confirmOrderPickup(order)
-    clearLookup()
-    successText.value = `订单 #${updated.id} 已确认交付。`
+    if (detail.value?.order.id === updated.id) detail.value = { ...detail.value, order: updated }
+    checkedOrderPage.value = false
+    successText.value = `订单 #${updated.id} 已取餐。`
     pickupNumber.value = ''
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) clearLookup()
@@ -128,7 +129,7 @@ async function confirmDelivery() {
         <p v-if="detail.order.pickupNumber !== null" class="subheading">
           取餐号 {{ formatPickupNumber(detail.order.pickupNumber) }} · {{ detail.order.pickupBizDate }}
         </p>
-        <p v-else class="subheading">旧版取餐码 {{ detail.order.pickupCode }}</p>
+        <p v-else-if="detail.order.pickupCode" class="subheading">旧版取餐码 {{ detail.order.pickupCode }}</p>
       </div>
       <span class="status-chip" :class="statusClass(detail.order.status)">{{ orderLabel[detail.order.status] }}</span>
     </div>
@@ -143,7 +144,7 @@ async function confirmDelivery() {
       </li>
     </ul>
     <OrderPaymentSummary :order="detail.order" />
-    <div class="pickup-actions">
+    <div v-if="detail.order.status === 'READY'" class="pickup-actions">
       <el-checkbox v-model="checkedOrderPage" :disabled="confirming">已核对学生订单页上的订单号和菜品</el-checkbox>
       <el-button type="primary" round :loading="confirming" :disabled="loading || !checkedOrderPage" @click="confirmDelivery">
         确认交付

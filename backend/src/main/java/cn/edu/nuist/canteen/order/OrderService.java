@@ -86,7 +86,7 @@ class OrderService {
         if (limited) {
             orders.reserveStock(created.id());
         }
-        orders.recordState(created.id(), dinerId, null, Status.PENDING, null);
+        orders.recordState(created.id(), dinerId, null, created.status(), null);
         events.publishEvent(new OrderChanged(dinerId, created.stallId()));
         events.publishEvent(new WaitingDinersChanged(created.stallId()));
         return detail(created);
@@ -128,7 +128,7 @@ class OrderService {
         if (current == null) {
             throw notFound();
         }
-        if (current.status() != Status.PREPARING) {
+        if (current.status() != Status.PREPARING && current.status() != Status.PENDING) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
         LocalDate bizDate = current.pickupBizDate();
@@ -141,7 +141,7 @@ class OrderService {
         if (orders.markReady(orderId, stallId, bizDate, pickupNumber) == 0) {
             throw conflict("订单状态已变化，请刷新后查看");
         }
-        recordTransition(orderId, stallId, actorId, Status.PREPARING, Status.READY, null);
+        recordTransition(orderId, stallId, actorId, current.status(), Status.READY, null);
         events.publishEvent(new WaitingDinersChanged(stallId));
         return orders.findStallOrder(orderId, stallId);
     }

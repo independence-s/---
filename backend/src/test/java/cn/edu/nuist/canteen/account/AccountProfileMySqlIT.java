@@ -184,10 +184,9 @@ class AccountProfileMySqlIT {
             var created = diner.json("POST", "/api/orders", submission);
             assertEquals(201, created.statusCode());
             var order = json.readTree(created.body()).get("order");
+            assertEquals("PREPARING", order.get("status").asText());
             long orderId = order.get("id").asLong();
             String staffOrder = "/api/staff/orders/" + orderId;
-            assertEquals(409, admin.delete(archivePath).statusCode());
-            assertEquals(200, staff.json("POST", staffOrder + "/accept", json.createObjectNode()).statusCode());
             assertEquals(409, admin.delete(archivePath).statusCode());
             assertEquals(200, staff.json("POST", staffOrder + "/ready", json.createObjectNode()).statusCode());
             assertEquals(409, admin.delete(archivePath).statusCode());

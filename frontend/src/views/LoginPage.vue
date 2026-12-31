@@ -48,7 +48,7 @@ async function submit() {
     <section class="panel login-panel">
       <p class="eyebrow">WELCOME BACK</p>
       <h2>登录账号</h2>
-      <p class="subheading">师生账号可下单，商家账号可接单。</p>
+      <p class="subheading">师生账号可下单，商家账号可处理订单。</p>
       <form class="form" @submit.prevent="submit">
         <label class="field">
           <span>账号</span>
